@@ -75,8 +75,106 @@ internal val introspectionXml: XML = XML.compat {
  */
 internal fun parseIntrospectionXml(xml: String): XmlRootNode {
     refusal(xml)?.let { throw IllegalArgumentException(it) }
-    return introspectionXml.decodeFromString(xml)
+    val root = introspectionXml.decodeFromString<XmlRootNode>(xml)
+    nameRefusal(root)?.let { throw IllegalArgumentException(it) }
+    return root
 }
+
+/**
+ * Why an interface, method or signal name in [node] or its children is not one the D-Bus
+ * specification allows, or null if every one is.
+ *
+ * These names go into identifier position in the generated Kotlin, and KotlinPoet backtick-wraps an
+ * identifier without validating what is inside it: a method named ``Ev`il`` generated
+ * ``suspend fun `ev`il`(…)``, whose inner backtick breaks out, and an empty name crashed the
+ * generator with `NoSuchElementException: Char sequence is empty.`, naming nothing. The grammar
+ * held to here is the specification's own ("Valid Names"), not a Kotlin one, so a name is refused
+ * only when no bus could carry it anyway: sd-bus refuses to send a call naming `Probe` or `Get-Id`,
+ * and `dbus-daemon` disconnects a client that sends one to a member named `1abc`.
+ *
+ * Property and argument names are deliberately not checked. The specification says property names
+ * are "not required to follow the same naming restrictions as member names", and it places no
+ * restriction on argument names at all. Error names, bus names and object paths do not reach the
+ * generated code from the XML, so they are not checked either.
+ */
+private fun nameRefusal(node: XmlRootNode): String? =
+    node.interfaces.firstNotNullOfOrNull(::interfaceRefusal)
+        ?: node.nodes.firstNotNullOfOrNull(::nameRefusal)
+
+private fun interfaceRefusal(intf: Interface): String? {
+    interfaceNameProblem(intf.name)?.let {
+        return "Interface name ${intf.name.quoted} is not a valid D-Bus interface name: $it."
+    }
+    val members =
+        intf.methods.map { "Method" to it.name } + intf.signals.map { "Signal" to it.name }
+    return members.firstNotNullOfOrNull { (kind, name) ->
+        memberNameProblem(name)?.let {
+            "$kind name ${name.quoted} in interface ${intf.name} is not a valid D-Bus member " +
+                "name: $it."
+        }
+    }
+}
+
+/**
+ * The specification's interface name rules: "composed of 2 or more elements separated by a
+ * period ('.') character. All elements must contain at least one character. Each element must only
+ * contain the ASCII characters "[A-Z][a-z][0-9]_" and must not begin with a digit. Interface names
+ * must not exceed the maximum name length" (255).
+ */
+private fun interfaceNameProblem(name: String): String? {
+    lengthProblem(name)?.let { return it }
+    val elements = name.split('.')
+    if (elements.size < 2) {
+        return "it has one element, and an interface name needs at least two, separated by '.'"
+    }
+    return elements.firstNotNullOfOrNull { element ->
+        if (element.isEmpty()) "it has an empty element" else elementProblem(element)
+    }
+}
+
+/**
+ * The specification's member (method or signal) name rules: "Must only contain the ASCII
+ * characters "[A-Z][a-z][0-9]_" and may not begin with a digit. Must not contain the '.' (period)
+ * character. Must not exceed the maximum name length. Must be at least 1 byte in length." A period
+ * is not in the character set, so the one check covers both of the rules about characters.
+ */
+private fun memberNameProblem(name: String): String? = lengthProblem(name) ?: elementProblem(name)
+
+/**
+ * "There is a maximum name length of 255 which applies to bus names, interfaces, and members." The
+ * specification counts bytes; a name that passes [elementProblem] is ASCII, so that is its length.
+ */
+private fun lengthProblem(name: String): String? = when {
+    name.isEmpty() -> "it is empty"
+    name.length > MAX_NAME_LENGTH ->
+        "it is ${name.length} characters long, over the maximum name length of $MAX_NAME_LENGTH"
+    else -> null
+}
+
+private fun elementProblem(element: String): String? {
+    val invalid = element.firstOrNull {
+        it !in 'A'..'Z' && it !in 'a'..'z' && it !in '0'..'9' && it != '_'
+    }
+    return when {
+        invalid != null ->
+            "it contains '${invalid.escaped}', and a name may only contain the ASCII characters " +
+                "[A-Za-z0-9_]"
+        element[0] in '0'..'9' -> "${element.quoted} begins with a digit"
+        else -> null
+    }
+}
+
+/** [this] in double quotes, escaped so a control character in it is visible in a message. */
+private val String.quoted: String get() = "\"" + map { it.escaped }.joinToString("") + "\""
+
+private val Char.escaped: String
+    get() = when {
+        this == '"' || this == '\\' -> "\\$this"
+        isISOControl() -> "\\u" + code.toString(16).uppercase().padStart(4, '0')
+        else -> toString()
+    }
+
+private const val MAX_NAME_LENGTH = 255
 
 /**
  * Why [xml] must not be handed to the decoder, or null to go ahead. Both checks read the document

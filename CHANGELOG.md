@@ -106,6 +106,19 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   title-casing the first letter used the JVM's default locale, so a Turkish or Azeri build turned
   `Id` into `ıd` and `Interface` into `ınterface` — which, no longer being a Kotlin keyword, also
   lost its backtick escaping. Casing is now locale-independent. (#272)
+- **An interface, method or signal name the D-Bus specification does not allow is now refused,
+  naming the element, the name and the rule it breaks.** KotlinPoet backtick-wraps identifiers
+  without checking what is inside them, so a method named ``Ev`il`` (or one with a newline) generated
+  Kotlin that did not compile — reported by the compiler against generated code rather than against
+  the XML — and an empty `name=""` on an interface or a method crashed the generator with
+  `NoSuchElementException: Char sequence is empty.`, naming nothing. These names are now held to the
+  specification's own grammar as the XML is parsed: elements of `[A-Za-z0-9_]` not beginning with a
+  digit, at least two elements for an interface name, 255 characters at most. Some names outside that
+  grammar used to generate code that compiled — a space, `$`, `-`, a leading digit, a non-ASCII
+  letter, a one-element interface name — and are now refused too; no bus can carry them (sd-bus
+  refuses to send such a call, and `dbus-daemon` disconnects a client that sends one), so that code
+  could never have made a successful call. Property and argument names are not checked, because the
+  specification places no such rules on them. Output for every spec-valid name is unchanged. (#249)
 
 ### Changed — codegen
 
