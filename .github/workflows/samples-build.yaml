@@ -43,7 +43,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
+
+      # #253: see the note in arm-build-test.yaml for why this replaces setup-java's `cache: gradle`.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install Dependencies
         run: |

@@ -23,7 +23,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
+
+      # #253: the Gradle dependency + wrapper cache. This replaces setup-java's `cache: gradle`,
+      # which kept a single entry per build-file hash, shared by every job, written once by whichever
+      # job finished first and never updated. On 2026-11-28 full-tests-x64 restored the entry that
+      # native-build-x64 had written, which lacks the JVM test runtime, so Gradle went back to Maven
+      # Central for junixsocket-core, got a 429, and main went red. setup-gradle keys its cache per
+      # job and matrix cell and refreshes it on each default-branch run. Everywhere else it is
+      # read-only (the action's default), so a PR can restore the cache but never write to it. It
+      # caches the Gradle user home, not task outputs: this repo does not enable the build cache.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install Dependencies
         run: |
@@ -58,7 +68,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
+
+      # #253: see the note on static-checks for why this replaces setup-java's `cache: gradle`.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install Test Dependencies
         run: |
@@ -133,7 +146,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
+
+      # #253: see the note on static-checks for why this replaces setup-java's `cache: gradle`.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install Native Dependencies
         run: |
