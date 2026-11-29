@@ -40,6 +40,33 @@ class CompilationIntegrationTest {
     }
 
     /*
+     * Spec-valid names at the edges of the D-Bus name grammar the parser now enforces (#249):
+     * leading underscores, digits after the first character, a one-character member, a keyword,
+     * and interface elements that are a lone underscore. The maximum-length names are covered by
+     * CodegenNameValidationTest instead — a 255-character member names a class file the compiler
+     * cannot write on a 255-byte file system, which is a limit of the file system, not of the XML.
+     */
+    @Test
+    fun generatedCodeWithSpecValidEdgeNamesCompiles() {
+        val xml = """
+            <node>
+              <interface name="org._7_zip.Plugin2">
+                <method name="_x"><arg name="a" type="s" direction="in"/></method>
+                <method name="a1_2"><arg type="i" direction="out"/></method>
+                <method name="A"/>
+                <method name="fun"/>
+                <signal name="_y"><arg name="b" type="u"/></signal>
+              </interface>
+              <interface name="_._">
+                <method name="x9"/>
+              </interface>
+            </node>
+        """
+
+        assertGeneratedCodeCompiles(TestXmlSupport.parse(xml), honorNamingAnnotations = false)
+    }
+
+    /*
      * The checked-in goldens of every fixture that pins both sides of the naming-annotation flag,
      * compiled as they sit on disk. :compile_test has to leave the `hinted-` side out of its one
      * native compilation (it redeclares the default side), so this is the check that type-checks

@@ -3,6 +3,7 @@ package com.monkopedia.sdbus.plugin
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.gradle.testfixtures.ProjectBuilder
@@ -42,6 +43,24 @@ class SdbusGenerationTaskTest {
         assertTrue(
             error.message.orEmpty().contains(xml.absolutePath),
             "Expected the failure to name the XML being processed; was: ${error.message}"
+        )
+    }
+
+    @Test
+    fun invalidDbusNameFailsTheTaskNamingTheXmlFileAndTheName() = withTempDir { dir ->
+        val xml = File(dir, "sample.xml").apply {
+            writeText(VALID_XML.replace("currentBackground", "current`Background"))
+        }
+        val outputDir = File(dir, "out").apply { mkdirs() }
+
+        val error = assertFailsWith<Exception> { task(dir, xml, outputDir).execute() }
+
+        assertEquals(
+            "Failed to generate sdbus wrappers for ${xml.absolutePath}: Method name " +
+                "\"current`Background\" in interface org.foo.Background is not a valid D-Bus " +
+                "member name: it contains '`', and a name may only contain the ASCII characters " +
+                "[A-Za-z0-9_].",
+            error.message
         )
     }
 
