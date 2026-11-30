@@ -27,7 +27,8 @@ in 0.6.0. From here the surface is stable. Compatibility is enforced in CI with
 [binary-compatibility-validator](https://github.com/Kotlin/binary-compatibility-validator)
 (JVM and klib API dumps are checked in under `api/`), so any change to the public surface is an
 explicit, reviewed event. 1.1.0 leaves the library's API dumps untouched; its one binary-incompatible
-change is to the `sdbus-kotlin-codegen` artifact's generator constructors (see the CHANGELOG).
+change is to the `sdbus-kotlin-codegen` artifact, whose generator and `NamingManager` constructors
+gained a parameter (see the CHANGELOG).
 
 ## Choosing a backend
 

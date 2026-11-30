@@ -20,8 +20,8 @@ Modules (subprojects of the root build, per `settings.gradle.kts`): root (the li
 
 ## Releasing
 
-1. Bump the version everywhere it is hardcoded: `gradle.properties`, the README install snippets, `samples/bluez-scan/build.gradle.kts`, `samples/demo-service/build.gradle.kts`, and the API-stability prose in `README.md` + `dokka/moduledoc.md`. Move the `CHANGELOG.md` `[Unreleased]` heading to the new version + date and add its link ref at the bottom.
-2. Create a GitHub release `vX.Y.Z` → the `publish.yaml` workflow publishes to Maven Central via vanniktech with `automaticRelease = true` (no manual Sonatype Portal step). All 5 coordinates (root, `-jvm`, `-linuxx64`, `-linuxarm64`, `-codegen`) deploy as one atomic deployment.
+1. Bump the version everywhere it is hardcoded: `gradle.properties`, the README install snippets, `samples/bluez-scan/build.gradle.kts`, `samples/demo-service/build.gradle.kts` (and the placeholder version its `samples/demo-service/README.md` quotes), and the API-stability prose in `README.md` + `dokka/moduledoc.md`. Move the `CHANGELOG.md` `[Unreleased]` heading to the new version + date and add its link ref at the bottom.
+2. Create a GitHub release `vX.Y.Z` → the `publish.yaml` workflow publishes to Maven Central via vanniktech with `automaticRelease = true` (no manual Sonatype Portal step). All 5 library coordinates (root, `-jvm`, `-linuxx64`, `-linuxarm64`, `-codegen`) deploy as one atomic deployment; `gradle publish` also publishes the Gradle plugin (`com.monkopedia.sdbus:plugin` plus its plugin marker), so verify those after a release too. (`com.monkopedia.sdbus:codegen` is a frozen pre-rename 0.4.2 orphan — never use it for a version check.)
 3. SNAPSHOT versions skip signing (for local `publishToMavenLocal` cross-repo testing); real releases are signed.
 
 ## Maintenance — keep these current when things change

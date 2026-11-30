@@ -9,6 +9,30 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [1.1.0] - 2026-11-30
 
+### ⚠️ Upgrade notes
+
+Read these before upgrading; each is detailed in its section below.
+
+- **`sdbus-kotlin-codegen` is binary-incompatible.** The generator constructors (`BaseGenerator`,
+  `InterfaceGenerator`, `AdaptorGenerator`, `ProxyGenerator`) and `NamingManager`'s constructor
+  gained a defaulted parameter: Kotlin source still compiles, but code already linked against them,
+  and Java callers, must be recompiled. `NamingManager.NamingType` is sealed and gained
+  `AliasType`, so an exhaustive `when` over it needs a new branch. The `sdbus-kotlin` library's API
+  is unchanged, and the Gradle plugin's API only gained `honorNamingAnnotations`. (#158)
+- **The Gradle plugin now fails the build when `sdbus { sources }` has nothing to generate**
+  (unset, a missing directory, or no `.xml`). Previously the build passed and generated nothing.
+  (#277)
+- **Codegen now refuses interface, method and signal names the D-Bus spec does not allow**
+  (e.g. a single-element interface name like `Probe`, or `-`, `$` or a leading digit in a member
+  name), naming the offending input. These names never worked on a real bus. (#249)
+- **`Method.NoReply` in introspection XML now marks the generated method fire-and-forget.** If you
+  regenerate from unchanged XML that carries it, calls stop waiting for a reply. (#159)
+- **`xmlutil` is now `implementation`-scoped in `sdbus-kotlin-codegen`**, so it no longer leaks onto
+  consumers' compile classpath. (#167)
+- **`RequestNameFlag.ALLOW_REPLACEMENT` and `REPLACE_EXISTING` were swapped on the native
+  backend** and now do what their names say. Code that compensated for the swap must be updated.
+  (#212)
+
 ### Fixed — JVM backend
 
 - **The JVM wire backend now bounds hostile peer input, and a dead connection says so.** Length

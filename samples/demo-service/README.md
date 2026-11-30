@@ -32,7 +32,7 @@ is checked out next to, not whatever happens to be on Maven Central at the time.
 `bluez-scan`, [`settings.gradle.kts`](settings.gradle.kts) uses a Gradle **composite build**
 (`includeBuild("../..")`). Gradle substitutes the `com.monkopedia:sdbus-kotlin` dependency declared
 in `build.gradle.kts` with the local source tree — substitution matches on `group:name` and ignores
-the version — so the version coordinate there (`1.0.1`) is only a placeholder, and the sample always
+the version — so the version coordinate there (`1.1.0`) is only a placeholder, and the sample always
 compiles against the source tree. No `publishToMavenLocal` step is required.
 
 The version literal still matters for the documented way to *use* this sample: copy the directory
