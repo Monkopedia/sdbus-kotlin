@@ -31,8 +31,8 @@
 <script type="text/javascript" src="../../../scripts/main.js" defer="defer"></script>
 <script type="text/javascript" src="../../../scripts/prism.js" async="async"></script>
 <script type="text/javascript" src="../../../ui-kit/ui-kit.min.js" defer="defer"></script>
-<link href="../../../images/monkopedia_icon.png">
 <link href="../../../images/logo-icon.svg">
+<link href="../../../images/monkopedia_icon.png">
 <link href="../../../styles/logo-styles.css" rel="Stylesheet">
 </head>
 <body>
@@ -46,7 +46,7 @@
         </button>
         <div class="navigation-controls--break ui-kit_mobile-only"></div>
         <div class="library-version" id="library-version">
-1.0.1        </div>
+1.1.0        </div>
         <div class="navigation-controls">
         <ul class="filter-section filter-section_loading" id="filter-section" aria-label="Target filter">
                 <button class="platform-tag platform-selector common-like" data-active="" aria-pressed="true"
@@ -111,7 +111,7 @@
   <div class="cover ">
     <h1 class="cover"><span>start</span><wbr></wbr><span>Event</span><wbr></wbr><span><span>Loop</span></span></h1>
   </div>
-  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":/commonMain"><div class="symbol monospace"><span class="token keyword">abstract </span><span class="token keyword">fun </span><a href="start-event-loop.html"><span class="token function">startEventLoop</span></a><span class="token punctuation">(</span><span class="token punctuation">)</span></div><p class="paragraph">Starts the I/O event loop on this bus connection</p><p class="paragraph">The loop runs in a separate, internally managed thread, processing incoming and outgoing D-Bus messages, so this call does not block. The loop runs until <a href="stop-event-loop.html">stopEventLoop</a> is called or the connection is released.</p></div></div>
+  <div class="platform-hinted " data-platform-hinted="data-platform-hinted"><div class="content sourceset-dependent-content" data-active="" data-togglable=":/commonMain"><div class="symbol monospace"><span class="token keyword">abstract </span><span class="token keyword">fun </span><a href="start-event-loop.html"><span class="token function">startEventLoop</span></a><span class="token punctuation">(</span><span class="token punctuation">)</span></div><p class="paragraph">Starts the I/O event loop on this bus connection</p><p class="paragraph">The loop runs in a separate, internally managed thread, processing incoming and outgoing D-Bus messages, so this call does not block. The loop runs until <a href="stop-event-loop.html">stopEventLoop</a> is called or the connection is released. Repeated calls are idempotent — a connection never runs more than one loop.</p><p class="paragraph"><strong>Call it, even though only one backend needs it.</strong> On the native (sd-bus) backend the loop <i>is</i> the dispatcher: a proxy on a connection whose loop was never started receives no signals and no async replies. On the JVM backend the owned wire connection reads and dispatches on its own threads from the moment it connects, so this call is a no-op and messages arrive whether or not it was made. Code that omits it therefore works on JVM and silently receives nothing on native — so start the loop (or leave <code class="lang-kotlin">runEventLoopThread</code> at its <code class="lang-kotlin">true</code> default on <a href="../create-object.html">createObject</a>/<a href="../create-proxy.html">createProxy</a>, which starts it for you) in code meant to be portable. See <code class="lang-kotlin">docs/BACKENDS.md</code> (&quot;Event loop semantics&quot;).</p></div></div>
 </div>
     <div class="footer">
         <div class="footer--container">
