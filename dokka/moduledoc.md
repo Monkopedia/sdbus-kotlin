@@ -54,5 +54,7 @@ deprecations, and 1.0 removes the names that were deprecated in 0.6.0. Compatibi
 in CI with
 [binary-compatibility-validator](https://github.com/Kotlin/binary-compatibility-validator)
 (JVM and klib API dumps are checked in under `api/`), so any change to the public surface is an
-explicit, reviewed event. The per-release migration notes are in the
+explicit, reviewed event. 1.1.0 leaves the library's API dumps untouched; its one
+binary-incompatible change is to the `sdbus-kotlin-codegen` artifact's generator constructors.
+The per-release migration notes are in the
 [CHANGELOG](https://github.com/Monkopedia/sdbus-kotlin/blob/main/CHANGELOG.md).
