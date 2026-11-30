@@ -1,20 +1,26 @@
 package com.monkopedia.sdbus.unit
 
 import com.monkopedia.sdbus.UnixFd
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+/**
+ * The ownership contract of [UnixFd]: the primary constructor `dup(2)`s, [UnixFd.adopt] takes the
+ * descriptor as-is, and [UnixFd.release] closes what the instance owns. Every assertion is checked
+ * against real descriptors; where the platform cannot provide that contract the suite is skipped
+ * rather than asserting a weaker one (#245).
+ */
 class UnixFdCommonTest {
+    @BeforeTest
+    fun requireOwnershipSemantics() = FdTestSupport.requireFdOwnershipSemantics()
+
     @Test
     fun aUnixFd_CanBeConstructedFromPipeDescriptor() {
         val (readFd, writeFd) = FdTestSupport.createPipePair()
         val unixFd = UnixFd(readFd)
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertTrue(unixFd.fd != readFd)
-        } else {
-            assertEquals(readFd, unixFd.fd)
-        }
+        assertTrue(unixFd.fd != readFd)
         assertEquals(0, FdTestSupport.closeFd(readFd))
         assertEquals(0, FdTestSupport.closeFd(writeFd))
     }
@@ -25,11 +31,7 @@ class UnixFdCommonTest {
         val unixFd = UnixFd.adopt(readFd)
         assertEquals(readFd, unixFd.fd)
         unixFd.release()
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertEquals(-1, FdTestSupport.closeFd(readFd))
-        } else {
-            assertEquals(0, FdTestSupport.closeFd(readFd))
-        }
+        assertEquals(-1, FdTestSupport.closeFd(readFd))
         assertEquals(0, FdTestSupport.closeFd(writeFd))
     }
 
@@ -38,18 +40,10 @@ class UnixFdCommonTest {
         val (readFd, writeFd) = FdTestSupport.createPipePair()
         val original = UnixFd.adopt(readFd)
         val copy = UnixFd(original)
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertTrue(copy.fd != original.fd)
-        } else {
-            assertEquals(original.fd, copy.fd)
-        }
+        assertTrue(copy.fd != original.fd)
         original.release()
         copy.release()
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertEquals(-1, FdTestSupport.closeFd(readFd))
-        } else {
-            assertEquals(0, FdTestSupport.closeFd(readFd))
-        }
+        assertEquals(-1, FdTestSupport.closeFd(readFd))
         assertEquals(0, FdTestSupport.closeFd(writeFd))
     }
 
@@ -64,16 +58,10 @@ class UnixFdCommonTest {
         original.release()
         copy.release()
 
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertTrue(copyFd != originalFd)
-            assertEquals(-1, FdTestSupport.closeFd(originalFd))
-            assertEquals(-1, FdTestSupport.closeFd(copyFd))
-            assertEquals(-1, FdTestSupport.closeFd(readFd))
-        } else {
-            assertEquals(originalFd, copyFd)
-            assertEquals(0, FdTestSupport.closeFd(originalFd))
-            assertEquals(-1, FdTestSupport.closeFd(copyFd))
-        }
+        assertTrue(copyFd != originalFd)
+        assertEquals(-1, FdTestSupport.closeFd(originalFd))
+        assertEquals(-1, FdTestSupport.closeFd(copyFd))
+        assertEquals(-1, FdTestSupport.closeFd(readFd))
         assertEquals(0, FdTestSupport.closeFd(writeFd))
     }
 
@@ -84,16 +72,8 @@ class UnixFdCommonTest {
 
         unixFd.release()
 
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertEquals(-1, FdTestSupport.closeFd(unixFd.fd))
-        } else {
-            assertEquals(0, FdTestSupport.closeFd(unixFd.fd))
-        }
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertEquals(-1, FdTestSupport.closeFd(readFd))
-        } else {
-            assertEquals(-1, FdTestSupport.closeFd(readFd))
-        }
+        assertEquals(-1, FdTestSupport.closeFd(unixFd.fd))
+        assertEquals(-1, FdTestSupport.closeFd(readFd))
         assertEquals(0, FdTestSupport.closeFd(writeFd))
     }
 
@@ -105,17 +85,8 @@ class UnixFdCommonTest {
         unixFd.release()
         unixFd.release()
 
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertEquals(-1, FdTestSupport.closeFd(unixFd.fd))
-        } else {
-            assertEquals(0, FdTestSupport.closeFd(unixFd.fd))
-            assertEquals(-1, FdTestSupport.closeFd(unixFd.fd))
-        }
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertEquals(-1, FdTestSupport.closeFd(readFd))
-        } else {
-            assertEquals(-1, FdTestSupport.closeFd(readFd))
-        }
+        assertEquals(-1, FdTestSupport.closeFd(unixFd.fd))
+        assertEquals(-1, FdTestSupport.closeFd(readFd))
         assertEquals(0, FdTestSupport.closeFd(writeFd))
     }
 }

@@ -98,6 +98,10 @@ jobs:
           # genuinely external process (#90, #93 phases 4/3b). Without this they would skip and the
           # job would stay green if either binary vanished from the image (#229).
           EXTERNAL_TOOLS_REQUIRED: "1"
+          # junixsocket ships native binaries for this runner, so the UnixFd suites must exercise
+          # the real dup/close ownership contract here; losing that support fails them rather than
+          # skipping them (#245).
+          SDBUS_REQUIRE_FD_SUPPORT: "1"
         run: |
           set -euo pipefail
           X64_SYSTEMD_LIB="$(find "${GITHUB_WORKSPACE}/libs/x86_64" -maxdepth 2 -type d -name lib | head -n 1 || true)"

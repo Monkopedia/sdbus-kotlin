@@ -10,7 +10,7 @@ import platform.posix.close
 import platform.posix.pipe
 
 internal actual object FdTestSupport {
-    actual val supportsFdDuplicationSemantics: Boolean = true
+    actual fun requireFdOwnershipSemantics() = Unit
 
     actual fun createPipePair(): Pair<Int, Int> = memScoped {
         val pair = allocArray<IntVar>(2)

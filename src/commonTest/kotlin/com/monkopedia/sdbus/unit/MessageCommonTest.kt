@@ -130,16 +130,13 @@ class MessageCommonTest {
 
     @Test
     fun aMessage_CanCarryUnixFd() {
+        FdTestSupport.requireFdOwnershipSemantics()
         val msg = createPlainMessage()
         val dataWritten = UnixFd(0)
         msg.serialize(dataWritten)
         msg.seal()
         val dataRead = msg.deserialize<UnixFd>()
-        if (FdTestSupport.supportsFdDuplicationSemantics) {
-            assertTrue(dataRead.fd != dataWritten.fd)
-        } else {
-            assertEquals(dataWritten.fd, dataRead.fd)
-        }
+        assertTrue(dataRead.fd != dataWritten.fd)
     }
 
     @Test

@@ -251,6 +251,16 @@ tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
     }
 }
 
+// SDBUS_REQUIRE_FD_SUPPORT turns the UnixFd suites' "junixsocket has no native support" skip into a
+// failure (FdTestSupport.jvm.kt, #245). A test task's environment is not an up-to-date input, so
+// declare it — otherwise newly setting it replays the previous, skipped result (#188).
+tasks.named<Test>("jvmTest") {
+    inputs.property(
+        "SDBUS_REQUIRE_FD_SUPPORT",
+        providers.environmentVariable("SDBUS_REQUIRE_FD_SUPPORT")
+    ).optional(true)
+}
+
 val dokkaAssets = rootProject.file("dokka/assets").listFiles()?.toList().orEmpty()
 val dokkaLogoStyleSheet = rootProject.file("dokka/styles/logo-styles.css")
 
