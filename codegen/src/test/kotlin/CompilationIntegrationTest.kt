@@ -14,6 +14,7 @@ import org.jetbrains.kotlin.cli.jvm.K2JVMCompiler
 import org.jetbrains.kotlin.config.Services
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 
 class CompilationIntegrationTest {
 
@@ -65,6 +66,75 @@ class CompilationIntegrationTest {
 
         assertGeneratedCodeCompiles(TestXmlSupport.parse(xml), honorNamingAnnotations = false)
     }
+
+    /*
+     * A member name made only of underscores is spec-valid but has nothing to camel-case, and used
+     * to crash the generator (#304). Two arguments each, so the struct named after the member and,
+     * for a signal, the Flow val and the adaptor's emitter are all derived from it. `_a_` did not
+     * crash, but as a signal its Flow and its struct were both named `A` and the proxy did not
+     * compile.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["_", "__", "___", "_a_"])
+    fun generatedCodeWithAnUnderscoreMethodNameCompiles(name: String) = assertGeneratedCodeCompiles(
+        TestXmlSupport.parse(
+            """
+            <node>
+              <interface name="org.foo.Probe">
+                <method name="$name">
+                  <arg name="a" type="s" direction="in"/>
+                  <arg name="b" type="i" direction="out"/>
+                  <arg name="c" type="s" direction="out"/>
+                </method>
+              </interface>
+            </node>
+            """
+        ),
+        honorNamingAnnotations = false
+    )
+
+    @ParameterizedTest
+    @ValueSource(strings = ["_", "__", "___", "_a_"])
+    fun generatedCodeWithAnUnderscoreSignalNameCompiles(name: String) = assertGeneratedCodeCompiles(
+        TestXmlSupport.parse(
+            """
+            <node>
+              <interface name="org.foo.Probe">
+                <signal name="$name">
+                  <arg name="a" type="s"/>
+                  <arg name="b" type="i"/>
+                </signal>
+              </interface>
+            </node>
+            """
+        ),
+        honorNamingAnnotations = false
+    )
+
+    /*
+     * All of them on one interface, so the names they map to must also be distinct. No member
+     * here has a struct of its own, which the two tests above cover.
+     */
+    @Test
+    fun underscoreMemberNamesSideBySideCompile() = assertGeneratedCodeCompiles(
+        TestXmlSupport.parse(
+            """
+            <node>
+              <interface name="org.foo.Probe">
+                <method name="_"/>
+                <method name="__"><arg type="s" direction="out"/></method>
+                <method name="___"><arg name="a" type="s" direction="in"/></method>
+                <method name="_a_"/>
+                <signal name="_"/>
+                <signal name="__"><arg name="a" type="s"/></signal>
+                <signal name="___"><arg name="a" type="s"/></signal>
+                <signal name="_a_"/>
+              </interface>
+            </node>
+            """
+        ),
+        honorNamingAnnotations = false
+    )
 
     /*
      * The checked-in goldens of every fixture that pins both sides of the naming-annotation flag,

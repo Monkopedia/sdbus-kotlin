@@ -160,11 +160,16 @@ class ProxyGenerator(packageOverride: String? = null, honorNamingAnnotations: Bo
      * a parameterized type (which is not valid Kotlin) and `call(::Entry)` for a single argument of
      * a struct type (which decodes two top-level arguments where the adaptor registers one). See
      * https://github.com/Monkopedia/sdbus-kotlin/issues/218.
+     *
+     * A signal whose name does not begin with a letter -- `_` or `_x` -- gives its Flow and its
+     * aggregate the same name, which leaves `::X` meaning either the constructor or the Flow; the
+     * type arguments are then spelled out, which only the constructor fits (#304).
      */
     override fun signalValBuilder(intf: Interface, signal: Signal): PropertySpec.Builder? {
         val type = namingManager[signal.args]
+        val name = signal.name.decapitalCamelCase
         return PropertySpec.builder(
-            signal.name.decapitalCamelCase,
+            name,
             ClassName.bestGuess("kotlinx.coroutines.flow.Flow").parameterizedBy(type.reference)
         ).apply {
             addModifiers(PUBLIC)
@@ -181,7 +186,17 @@ class ProxyGenerator(packageOverride: String? = null, honorNamingAnnotations: Bo
                         when (signal.args.size) {
                             0 -> add("call { -> Unit }\n")
                             1 -> add("call { a: %T -> a }\n", type.reference)
-                            else -> add("call(::%T)\n", type.reference)
+                            else -> if ((type.reference as? ClassName)?.simpleName == name) {
+                                val typeArgs = listOf(type.reference) +
+                                    signal.args.map { namingManager[it].reference }
+                                add(
+                                    "call<%L>(::%T)\n",
+                                    typeArgs.map { CodeBlock.of("%T", it) }.joinToCode(),
+                                    type.reference
+                                )
+                            } else {
+                                add("call(::%T)\n", type.reference)
+                            }
                         }
                     }
                     add("}\n")

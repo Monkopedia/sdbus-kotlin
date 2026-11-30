@@ -119,6 +119,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   refuses to send such a call, and `dbus-daemon` disconnects a client that sends one), so that code
   could never have made a successful call. Property and argument names are not checked, because the
   specification places no such rules on them. Output for every spec-valid name is unchanged. (#249)
+- **A method or signal named only with underscores — `_`, `__`, which D-Bus allows — now generates
+  code that compiles.** Turning underscores into camel case left nothing of such a name, and the
+  generator crashed with a message-less `NoSuchElementException` or `IllegalArgumentException:
+  simpleNames must not contain empty items`. Such a name is now kept as it is; Kotlin reserves
+  underscore-only identifiers, so it is emitted backtick-escaped (`` `_` ``, and a struct named after
+  it is the class `` `_` ``). A property or argument with such a name crashed the same way and is
+  kept the same way. Separately, a signal with two or more arguments whose name does not begin with
+  a letter (`_x`, `_a_`, or `_` itself) gave its proxy Flow and its generated struct the same name,
+  so `call(::X)` was ambiguous and the proxy did not compile; the decoder now spells out its type
+  arguments in that case. Output for every name that generated compiling code before is unchanged.
+  (#304)
 
 ### Changed — codegen
 

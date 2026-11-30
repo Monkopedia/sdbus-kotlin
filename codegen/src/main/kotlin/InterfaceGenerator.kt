@@ -35,6 +35,11 @@ import com.squareup.kotlinpoet.TypeSpec
 import com.squareup.kotlinpoet.TypeSpec.Builder
 import java.util.*
 
+/**
+ * [this] with its underscores taken as word breaks: `Foo_bar` becomes `fooBar`. A name made only of
+ * underscores — `_`, `__`, which D-Bus allows — has no words to keep, so it is kept as it is rather
+ * than becoming an empty name; Kotlin reserves such names, and KotlinPoet backtick-escapes them.
+ */
 val String.decapitalCamelCase: String
     get() = split("_").mapIndexed { index, s ->
         if (index == 0) {
@@ -42,7 +47,7 @@ val String.decapitalCamelCase: String
         } else {
             s.capitalized
         }
-    }.joinToString("")
+    }.joinToString("").ifEmpty { this }
 
 val String.capitalized: String
     get() = replaceFirstChar {
