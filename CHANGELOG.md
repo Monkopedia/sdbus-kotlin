@@ -7,6 +7,32 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-30
+
+### ⚠️ Upgrade notes
+
+Read these before upgrading; each is detailed in its section below.
+
+- **`sdbus-kotlin-codegen` is binary-incompatible.** The generator constructors (`BaseGenerator`,
+  `InterfaceGenerator`, `AdaptorGenerator`, `ProxyGenerator`) and `NamingManager`'s constructor
+  gained a defaulted parameter: Kotlin source still compiles, but code already linked against them,
+  and Java callers, must be recompiled. `NamingManager.NamingType` is sealed and gained
+  `AliasType`, so an exhaustive `when` over it needs a new branch. The `sdbus-kotlin` library's API
+  is unchanged, and the Gradle plugin's API only gained `honorNamingAnnotations`. (#158)
+- **The Gradle plugin now fails the build when `sdbus { sources }` has nothing to generate**
+  (unset, a missing directory, or no `.xml`). Previously the build passed and generated nothing.
+  (#277)
+- **Codegen now refuses interface, method and signal names the D-Bus spec does not allow**
+  (e.g. a single-element interface name like `Probe`, or `-`, `$` or a leading digit in a member
+  name), naming the offending input. These names never worked on a real bus. (#249)
+- **`Method.NoReply` in introspection XML now marks the generated method fire-and-forget.** If you
+  regenerate from unchanged XML that carries it, calls stop waiting for a reply. (#159)
+- **`xmlutil` is now `implementation`-scoped in `sdbus-kotlin-codegen`**, so it no longer leaks onto
+  consumers' compile classpath. (#167)
+- **`RequestNameFlag.ALLOW_REPLACEMENT` and `REPLACE_EXISTING` were swapped on the native
+  backend** and now do what their names say. Code that compensated for the swap must be updated.
+  (#212)
+
 ### Fixed — JVM backend
 
 - **The JVM wire backend now bounds hostile peer input, and a dead connection says so.** Length
@@ -131,6 +157,17 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   arguments in that case. Output for every name that generated compiling code before is unchanged.
   (#304)
 
+- **A signal with exactly one argument of a parameterized type no longer generates code that fails
+  to compile.** The proxy's signal decoder was selected from the *kind* of the mapped Kotlin type
+  rather than from how many arguments the signal declares, so a single argument of an array or dict
+  type (`as`, `ai`, `a{sv}` — ordinary shapes in real interfaces) fell through to the
+  constructor-reference branch and emitted `call(::List<String>)`, which is not valid Kotlin. The
+  same fall-through gave a single argument of a *struct* type `call(::Entry)`, which compiled but
+  decoded two top-level arguments where the adaptor registers one; that is corrected too. Signals
+  with no arguments and with several arguments are unaffected, and regenerating XML that declares
+  neither shape produces byte-identical output. A `SignalArgShapesTest` fixture now covers every
+  signal argument shape, so `compile_test` guards this permanently. (#218)
+
 ### Changed — codegen
 
 - **⚠️ Binary-incompatible change to the `com.monkopedia:sdbus-kotlin-codegen` artifact.** Carrying
@@ -183,19 +220,6 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   change for anyone who relied on xmlutil being transitively available at compile time through
   `sdbus-kotlin-codegen` or the `com.monkopedia.sdbus.plugin` Gradle plugin; declare it directly instead.
   (#167)
-
-### Fixed — codegen
-
-- **A signal with exactly one argument of a parameterized type no longer generates code that fails
-  to compile.** The proxy's signal decoder was selected from the *kind* of the mapped Kotlin type
-  rather than from how many arguments the signal declares, so a single argument of an array or dict
-  type (`as`, `ai`, `a{sv}` — ordinary shapes in real interfaces) fell through to the
-  constructor-reference branch and emitted `call(::List<String>)`, which is not valid Kotlin. The
-  same fall-through gave a single argument of a *struct* type `call(::Entry)`, which compiled but
-  decoded two top-level arguments where the adaptor registers one; that is corrected too. Signals
-  with no arguments and with several arguments are unaffected, and regenerating XML that declares
-  neither shape produces byte-identical output. A `SignalArgShapesTest` fixture now covers every
-  signal argument shape, so `compile_test` guards this permanently. (#218)
 
 ### Fixed
 
@@ -599,6 +623,7 @@ Platform-specific surface (#87, issue #82):
 - Add cross-runtime interop and stress test modules.
 - Codegen: package override support and stronger generation tests.
 
+[1.1.0]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v1.1.0
 [1.0.1]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v1.0.0
 [0.6.0]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v0.6.0
