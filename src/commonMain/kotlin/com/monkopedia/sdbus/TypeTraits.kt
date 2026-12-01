@@ -114,15 +114,23 @@ private fun SerialDescriptor.signatureOf(): TypeSignature {
 
         OPEN,
         SEALED,
-        CONTEXTUAL -> error("Unsupported")
+        CONTEXTUAL -> error("No D-Bus signature for $serialName: $kind types are not supported")
     }
 }
 
 /**
  * Computes the D-Bus signature for a runtime Kotlin [type].
  *
+ * A `Map` whose key or value type is star-projected does not throw; it maps to a signature that
+ * is not valid.
+ *
  * @param type The Kotlin type to map onto the D-Bus type system
  * @return The corresponding [TypeSignature]
+ * @throws IllegalStateException if [type], or a type nested in it, has no D-Bus mapping: a
+ *   polymorphic (open or sealed) or contextual serializable type, or a `List`, `Array`, `Pair`
+ *   or `Triple` whose type arguments are star-projected
+ * @throws kotlinx.serialization.SerializationException if [type] is neither a built-in mapping
+ *   nor `@Serializable`
  */
 fun signatureOf(type: KType): TypeSignature {
     return when (type.classifier) {

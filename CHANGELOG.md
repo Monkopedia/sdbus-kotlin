@@ -7,6 +7,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`Variant().peekValueType()`, `containsValueOfType()` and `toString()` no longer throw on
+  native for an empty variant.** They threw `SdbusException` ("Failed to rewind the message")
+  where the JVM returned `null`; both now return `null` / `false` / `"Variant(null)"`, so logging
+  an empty variant is safe. (#211)
+- **`signatureOf` names the type it cannot map.** A polymorphic (sealed or open) or contextual
+  type failed with a bare `IllegalStateException: Unsupported`; the message now names the type,
+  and the function documents its failure modes. (#211)
+
 ## [1.1.0] - 2026-11-30
 
 ### ⚠️ Upgrade notes

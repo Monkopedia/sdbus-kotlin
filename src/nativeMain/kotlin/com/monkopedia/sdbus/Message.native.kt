@@ -432,7 +432,7 @@ actual sealed class Message(
         return UnixFd(intItem[0])
     }
 
-    internal actual fun readVariant(): Variant = Variant(this).also {
+    internal actual fun readVariant(): Variant = Variant().also {
         debugPrint { "readVariant" }
         it.deserializeFrom(this)
         if (it.isEmpty) {

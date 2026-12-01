@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val ANY_UINT64: ULong = 84578348354u
@@ -110,6 +111,16 @@ class TypesCommonTest {
         )
         assertEquals("s", variant.peekValueType())
         assertTrue(variant.containsValueOfType<String>())
+    }
+
+    // An empty variant's message was never sealed, and sd_bus_message_rewind refuses an unsealed
+    // message, so these used to throw on native while the JVM returned null (#211).
+    @Test
+    fun anEmptyVariant_PeeksToNull() {
+        val variant = Variant()
+        assertNull(variant.peekValueType())
+        assertFalse(variant.containsValueOfType<String>())
+        assertEquals("Variant(null)", variant.toString())
     }
 
     @Test
