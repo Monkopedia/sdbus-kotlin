@@ -83,10 +83,6 @@ class Variant constructor() {
     // allocation, for a nested variant), so it cannot invert with a handler that already holds one.
     private val lock = SynchronizedObject()
 
-    internal constructor(message: Message) : this() {
-        // Do nothing, message wil deserialize
-    }
-
     /**
      * Constructs a variant by serializing [value] using the given [strategy] and [module].
      *
@@ -179,9 +175,12 @@ class Variant constructor() {
 
     /**
      * Returns the D-Bus signature string of the value currently held by this variant, or `null`
-     * if it cannot be determined.
+     * if it holds no value or the type cannot be determined.
      */
     fun peekValueType(): String? = synchronized(lock) {
+        // An empty variant's message was never sealed, and sd-bus refuses to rewind an unsealed
+        // message, so answer before touching the cursor (#211).
+        if (msg.isEmpty) return@synchronized null
         msg.rewind(false)
         msg.peekType().contents
     }

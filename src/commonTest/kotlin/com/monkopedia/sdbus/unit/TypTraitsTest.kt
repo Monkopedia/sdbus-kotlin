@@ -30,9 +30,14 @@ import com.monkopedia.sdbus.Signature
 import com.monkopedia.sdbus.UnixFd
 import com.monkopedia.sdbus.Variant
 import com.monkopedia.sdbus.signatureOf
+import kotlin.reflect.typeOf
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 
 @Serializable
 private data class A(
@@ -81,6 +86,14 @@ class TypTraitsTest {
 
     @Serializable
     data class BoolStruct(val bool: Boolean)
+
+    class NotSerializable
+
+    @Serializable
+    sealed class SomeSealedClass {
+        @Serializable
+        data class Leaf(val int: Int) : SomeSealedClass()
+    }
 
     @Serializable
     data class WideStruct(
@@ -170,4 +183,59 @@ class TypTraitsTest {
 
     @Test
     fun testComplexType() = assertType<ComplexTypeCheck>("a{t(a{ya(oanbva{is})}gss)}")
+
+    // isTrivial picks the fixed-size fast path in the native marshaller; it is an expect/actual, so
+    // pin both backends to the same answer (#211: the JVM once called the empty signature trivial).
+    @Test
+    fun onlyFixedSizeBasicTypesAreTrivial() {
+        val actual = listOf(
+            signatureOf<Unit>(),
+            signatureOf<Boolean>(),
+            signatureOf<UByte>(),
+            signatureOf<Short>(),
+            signatureOf<UShort>(),
+            signatureOf<Int>(),
+            signatureOf<UInt>(),
+            signatureOf<Long>(),
+            signatureOf<ULong>(),
+            signatureOf<Double>(),
+            signatureOf<String>(),
+            signatureOf<ObjectPath>(),
+            signatureOf<Signature>(),
+            signatureOf<UnixFd>(),
+            signatureOf<Variant>()
+        ).associate { "'${it.value}'" to it.isTrivial }
+        val expected = mapOf(
+            "''" to false,
+            "'b'" to true,
+            "'y'" to true,
+            "'n'" to true,
+            "'q'" to true,
+            "'i'" to true,
+            "'u'" to true,
+            "'x'" to true,
+            "'t'" to true,
+            "'d'" to true,
+            "'s'" to false,
+            "'o'" to false,
+            "'g'" to false,
+            "'h'" to false,
+            "'v'" to false
+        )
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun anUnsupportedType_FailsNamingTheType() {
+        val e = assertFailsWith<IllegalStateException> { signatureOf<SomeSealedClass>() }
+        assertContains(e.message.orEmpty(), "SomeSealedClass")
+        assertFailsWith<SerializationException> { signatureOf<NotSerializable>() }
+    }
+
+    // The two documented shapes for a type whose arguments cannot be resolved.
+    @Test
+    fun aStarProjectedContainer_FailsAsDocumented() {
+        assertFailsWith<IllegalStateException> { signatureOf(typeOf<List<*>>()) }
+        assertFalse(signatureOf(typeOf<Map<*, *>>()).valid)
+    }
 }

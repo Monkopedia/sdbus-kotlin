@@ -17,7 +17,7 @@ private data class PrimitiveSig(
     override val isTrivial: Boolean
 ) : TypeSignature()
 
-internal actual val VoidSig: TypeSignature = PrimitiveSig("", valid = true, isTrivial = true)
+internal actual val VoidSig: TypeSignature = PrimitiveSig("", valid = true, isTrivial = false)
 internal actual val BoolSig: TypeSignature = PrimitiveSig("b", valid = true, isTrivial = true)
 internal actual val UByteSig: TypeSignature = PrimitiveSig("y", valid = true, isTrivial = true)
 internal actual val ShortSig: TypeSignature = PrimitiveSig("n", valid = true, isTrivial = true)
