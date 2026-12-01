@@ -35,12 +35,12 @@ import org.freedesktop.dbus.connections.impl.DirectConnectionBuilder
 import org.freedesktop.dbus.connections.transports.TransportBuilder
 import org.freedesktop.dbus.exceptions.DBusExecutionException
 import org.freedesktop.dbus.interfaces.DBusInterface
+import org.junit.AfterClass
+import org.junit.Assume.assumeTrue
 
 class CrossRuntimeInteropStressTest {
     @Test
     fun jvmClientInvokesNativePeerRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-
         runRepeatedCase("jvm-client-increment") { iteration ->
             runJvmToNativeIncrementCase(iteration)
         }
@@ -48,18 +48,13 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun nativeClientInvokesJvmPeerRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-        if (System.getProperty(CROSS_RUNTIME_REVERSE_ENABLED_PROP) != "true") return
-
-        runRepeatedCase("native-client-increment") { iteration ->
+        runRepeatedCase("native-client-increment", reverse = true) { iteration ->
             runNativeToJvmIncrementCase(iteration)
         }
     }
 
     @Test
     fun jvmClientTimesOutAgainstSlowNativePeerRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-
         runRepeatedCase("jvm-client-timeout") { iteration ->
             runJvmToNativeIncrementCase(
                 iteration = iteration,
@@ -72,10 +67,7 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun nativeClientTimesOutAgainstSlowJvmPeerRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-        if (System.getProperty(CROSS_RUNTIME_REVERSE_ENABLED_PROP) != "true") return
-
-        runRepeatedCase("native-client-timeout") { iteration ->
+        runRepeatedCase("native-client-timeout", reverse = true) { iteration ->
             runNativeToJvmIncrementCase(
                 iteration = iteration,
                 serverDelayMs = 700,
@@ -87,8 +79,6 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun jvmClientCancelsAsyncCallBeforeReplyRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-
         runRepeatedCase("jvm-client-cancel-before") { iteration ->
             runJvmToNativeCancellationCase(
                 iteration = iteration,
@@ -99,8 +89,6 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun jvmClientCancelsAsyncCallDuringReplyRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-
         runRepeatedCase("jvm-client-cancel-during") { iteration ->
             runJvmToNativeCancellationCase(
                 iteration = iteration,
@@ -111,8 +99,6 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun jvmClientObservesNativeErrorRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-
         runRepeatedCase("jvm-client-error") { iteration ->
             val errorMessage = "StressNativeError-$iteration"
             runJvmToNativeIncrementCase(
@@ -125,10 +111,7 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun nativeClientObservesJvmErrorRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-        if (System.getProperty(CROSS_RUNTIME_REVERSE_ENABLED_PROP) != "true") return
-
-        runRepeatedCase("native-client-error") { iteration ->
+        runRepeatedCase("native-client-error", reverse = true) { iteration ->
             val errorMessage = "StressJvmError-$iteration"
             runNativeToJvmIncrementCase(
                 iteration = iteration,
@@ -140,8 +123,6 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun jvmClientFailsWhenNativePeerDropsInFlightRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-
         runRepeatedCase("jvm-client-drop") { iteration ->
             runJvmToNativeDropInFlightCase(iteration)
         }
@@ -149,10 +130,7 @@ class CrossRuntimeInteropStressTest {
 
     @Test
     fun nativeClientFailsWhenJvmPeerDropsInFlightRepeatedly() {
-        if (System.getProperty(CROSS_RUNTIME_ENABLED_PROP) != "true") return
-        if (System.getProperty(CROSS_RUNTIME_REVERSE_ENABLED_PROP) != "true") return
-
-        runRepeatedCase("native-client-drop") { iteration ->
+        runRepeatedCase("native-client-drop", reverse = true) { iteration ->
             runNativeToJvmIncrementCase(
                 iteration = iteration,
                 serverDelayMs = 5_000,
@@ -163,8 +141,35 @@ class CrossRuntimeInteropStressTest {
         }
     }
 
-    private fun runRepeatedCase(caseName: String, block: (iteration: Int) -> Unit) {
-        if (!isCaseSelected(caseName)) return
+    /**
+     * Runs [block] [repeatCount] times if this case is selected. Every gate is an assumption, not an
+     * early return, so an unselected case reports SKIPPED rather than a pass it never earned (#271);
+     * [assertCaseFilterRanACase] then fails the class if a case filter left nothing to run.
+     */
+    private fun runRepeatedCase(
+        caseName: String,
+        reverse: Boolean = false,
+        block: (iteration: Int) -> Unit
+    ) {
+        val filter = caseFilter()
+        assumeTrue(
+            "$STRESS_CASE_FILTER_PROP=\"$filter\" does not select $caseName.",
+            filter.isEmpty() || caseName.contains(filter, ignoreCase = true)
+        )
+        casesMatchingFilter += caseName
+        assumeTrue(
+            "$CROSS_RUNTIME_ENABLED_PROP is not \"true\": stress cases run only in the " +
+                ":stress_test:jvmInteropStressTest task.",
+            System.getProperty(CROSS_RUNTIME_ENABLED_PROP) == "true"
+        )
+        if (reverse) {
+            assumeTrue(
+                "$CROSS_RUNTIME_REVERSE_ENABLED_PROP is not \"true\": the reverse (native " +
+                    "client -> JVM peer) direction is selected separately.",
+                System.getProperty(CROSS_RUNTIME_REVERSE_ENABLED_PROP) == "true"
+            )
+        }
+        casesRun += caseName
         repeat(repeatCount()) { index ->
             block(index + 1)
         }
@@ -576,12 +581,6 @@ class CrossRuntimeInteropStressTest {
 
     private fun timeoutSeconds(): Long = (timeoutMillis() / 1_000L).coerceAtLeast(5L)
 
-    private fun isCaseSelected(caseName: String): Boolean {
-        val selected = System.getProperty(STRESS_CASE_FILTER_PROP)?.trim().orEmpty()
-        if (selected.isEmpty()) return true
-        return caseName.contains(selected, ignoreCase = true)
-    }
-
     /**
      * Waits for the output pump to finish draining and returns everything the peer printed.
      *
@@ -794,5 +793,33 @@ class CrossRuntimeInteropStressTest {
          * report "never ran" for a peer that ran fine.
          */
         private const val PUMP_DRAIN_MILLIS = 5_000L
+
+        /** Cases whose id matched the case filter, and the subset that then actually ran. */
+        private val casesMatchingFilter = mutableListOf<String>()
+        private val casesRun = mutableListOf<String>()
+
+        private fun caseFilter(): String =
+            System.getProperty(STRESS_CASE_FILTER_PROP)?.trim().orEmpty()
+
+        /**
+         * A case filter is how each stress-matrix row picks its case, so one that runs nothing — a
+         * typo or a renamed case id, or a reverse case with the reverse direction off — must fail
+         * the row instead of letting it report every case green (#271).
+         */
+        @AfterClass
+        @JvmStatic
+        fun assertCaseFilterRanACase() {
+            val filter = caseFilter()
+            if (filter.isEmpty()) return
+            assertTrue(
+                casesMatchingFilter.isNotEmpty(),
+                "$STRESS_CASE_FILTER_PROP=\"$filter\" matched no case, so this run exercised nothing."
+            )
+            assertTrue(
+                casesRun.isNotEmpty(),
+                "$STRESS_CASE_FILTER_PROP=\"$filter\" matched $casesMatchingFilter, but every " +
+                    "one was skipped (see the skip reasons), so this run exercised nothing."
+            )
+        }
     }
 }
