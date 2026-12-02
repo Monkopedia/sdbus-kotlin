@@ -28,7 +28,7 @@ permissions:
 jobs:
   pr-smoke:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'smoke')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -131,7 +131,7 @@ jobs:
 
   nightly-stress:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'nightly')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
       STRESS_REPEATS: ${{ github.event_name == 'workflow_dispatch' && inputs.repeats || '25' }}
@@ -238,9 +238,13 @@ jobs:
   # from the default test run (see the gcSoak gate in build.gradle.kts) and only runs here on the
   # nightly schedule. CleanerSoakTest is bus-free, but the lifecycle suites (native + JVM) exercise a
   # real served object/connection, so the whole run is wrapped in dbus-run-session.
+  # Pinned like arm-build-test.yaml: ubuntu-latest moved to 26.04, which ships no ld.gold, so the
+  # linker probe in build.gradle.kts falls back to ld.bfd, and ld.bfd rejects the bundled
+  # libsystemd 257's undefined glibc-2.38/libcap symbols at :linkDebugTestLinuxX64 (first seen in
+  # scheduled run 46807677844).
   cleaner-soak:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tier == 'nightly')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
