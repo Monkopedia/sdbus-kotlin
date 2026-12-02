@@ -2,6 +2,10 @@ name: Cross Runtime Stress Matrix
 
 on:
   pull_request:
+  # Nightly tier (nightly-stress + cleaner-soak). GitHub auto-disables scheduled workflows after a
+  # stretch of repo inactivity, and a re-enabled workflow's cron may not resume until this file is
+  # changed on the default branch: this one went silent 2026-10-21 -> 2026-12 while still showing
+  # "active". If no `event=schedule` run appears for a day, check the workflow's state and last run.
   schedule:
     - cron: "0 7 * * *"
   workflow_dispatch:
