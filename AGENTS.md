@@ -43,23 +43,25 @@ Needs no D-Bus session bus:
 Needs a D-Bus session bus — run under `dbus-run-session`:
 
 - `dbus-run-session -- ./gradlew allTests test`: the library's actual test suite. This is what CI
-  runs (`arm-build-test.yaml` adds `crossRuntimeInteropTests`). Both task names are needed:
-  `allTests` covers the Kotlin Multiplatform modules, `test` covers the plain-JVM `:codegen` and
-  `:plugin`.
+  runs (`arm-build-test.yaml` adds `crossRuntimeInteropTests`). `test` runs the root library's
+  suites (`:jvmTest`, `:linuxX64Test`) plus the plain-JVM `:codegen:test` and `:plugin:test`;
+  `allTests` adds the other Kotlin Multiplatform modules (`:cross_test`, `:compile_test`,
+  `:stress_test`).
 - `dbus-run-session -- ./gradlew build`: full build across modules, tests included.
 - `dbus-run-session -- ./gradlew licenseCheckForKotlin`: validate license headers. It deliberately
   depends on the compile/link/test tasks, so it pulls the bus-requiring suites in with it.
   (`licenseCheck` also works, but only by Gradle's abbreviation matching.)
 
-**⚠️ Do not verify with bare `./gradlew test`.** There is no `test` task on the root project, so the
-name resolves only in the two plain-JVM subprojects: the whole graph is `:codegen:test` and
-`:plugin:test`. Both are pure JVM and need no bus, so the command goes **green on a machine with no
-session bus while running none of the marshaller, wire-backend, sd-bus interop, or parity suites**.
-Confirm any test command with `--dry-run` before trusting it.
+Bare `./gradlew test` with no session bus **fails before running anything**, naming the missing
+`DBUS_SESSION_BUS_ADDRESS` and the `dbus-run-session` command (#225). It used to go green there: with
+no root `test` task the name resolved only to `:codegen:test` and `:plugin:test`, so it ran none of
+the marshaller, wire-backend, sd-bus interop, or parity suites. With no bus available,
+`./gradlew :codegen:test :plugin:test` runs just those two bus-less suites. Confirm any other test
+command with `--dry-run` before trusting it.
 
 The real suites fail loudly rather than silently when the bus is missing — measured on `main` with
 `DBUS_SESSION_BUS_ADDRESS` unset, `:jvmTest` failed 150 of 331 tests and `:linuxX64Test` failed 180
-of 301. A green run of those tasks is therefore real evidence; a green bare `./gradlew test` is not.
+of 301. A green run of those tasks is therefore real evidence.
 (`:jvmTest` was 135 of 331 before #227 removed the suites that returned early — and so reported a
 pass — instead of failing when they could not reach a bus.)
 
