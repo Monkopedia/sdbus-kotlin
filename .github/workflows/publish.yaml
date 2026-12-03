@@ -22,23 +22,48 @@ jobs:
       - name: Install libcurl
         run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
 
-      - name: Publish package
-        # The passphrase must not go in a `-P` argument: argv shows up in `ps` and /proc/*/cmdline
-        # for every user on the runner (#198 item 2). It also can't be a dotted
-        # `ORG_GRADLE_PROJECT_signing.gnupg.passphrase` env var: `gradle` is a `#!/bin/sh` script,
-        # /bin/sh on the Ubuntu runner is dash, and dash drops env vars whose names contain dots
-        # before exec'ing java, so gpg would get no passphrase and signing would fail. Write it to
-        # the user's gradle.properties instead (bash `printf` is a builtin, so it never reaches
-        # argv). Backslashes are doubled because .properties treats `\` as an escape.
+      # The signing passphrase must not go in a `-P` argument: argv shows up in `ps` and
+      # /proc/*/cmdline for every user on the runner (#198 item 2). It also can't be a dotted
+      # `ORG_GRADLE_PROJECT_signing.gnupg.passphrase` env var: `gradle` is a `#!/bin/sh` script,
+      # /bin/sh on the Ubuntu runner is dash, and dash drops env vars whose names contain dots
+      # before exec'ing java, so gpg would get no passphrase and signing would fail. It is written
+      # to ~/.gradle/gradle.properties by java.util.Properties, so every character (backslashes,
+      # a leading space, non-Latin-1) is escaped the way Gradle reads it back. Same approach as
+      # ksrpc#312.
+      - name: Write signing passphrase to Gradle properties
         env:
           GPG_PASSPHRASE: ${{ secrets.OSSRH_GPG_SECRET_KEY_PASSWORD }}
-          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.OSSRH_USERNAME }}
-          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.OSSRH_TOKEN }}
         run: |
           umask 077
           mkdir -p ~/.gradle
-          printf 'signing.gnupg.passphrase=%s\n' "${GPG_PASSPHRASE//\\/\\\\}" >> ~/.gradle/gradle.properties
-          gradle publish codegen:fatJar
+          cat > "$RUNNER_TEMP/WriteProperty.java" <<'JAVA'
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+          import java.util.Properties;
+
+          public class WriteProperty {
+              public static void main(String[] args) throws Exception {
+                  Properties properties = new Properties();
+                  properties.setProperty(args[0], System.getenv(args[1]));
+                  try (OutputStream out = new FileOutputStream(args[2], true)) {
+                      properties.store(out, null);
+                  }
+              }
+          }
+          JAVA
+          java "$RUNNER_TEMP/WriteProperty.java" signing.gnupg.passphrase GPG_PASSPHRASE ~/.gradle/gradle.properties
+          chmod 600 ~/.gradle/gradle.properties
+
+      - name: Publish package
+        run: gradle publish codegen:fatJar
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.OSSRH_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.OSSRH_TOKEN }}
+
+      # Before the third-party release action runs: nothing after the build needs the passphrase.
+      - name: Remove Gradle credentials
+        if: always()
+        run: rm -f ~/.gradle/gradle.properties
 
       - name: Release
         uses: softprops/action-gh-release@v2
