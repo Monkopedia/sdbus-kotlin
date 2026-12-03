@@ -788,6 +788,17 @@ class NativeInteropPeerTest {
         val (readFd, writeFd) = createPipePair()
         val outboundFd = UnixFd.adopt(readFd)
         try {
+            // The dbus-java peer agrees to UNIX_FD but only starts reading fds once this fd-free
+            // call has reached it (see CrossRuntimeInteropSmokeTest.enableAgreedUnixFdPassing).
+            retryCall(timeoutMillis = 15_000) {
+                proxy.callMethod<Int>(
+                    InterfaceName(interfaceName),
+                    MethodName(ENABLE_UNIX_FD_PASSING_METHOD)
+                ) {
+                    timeout = 5.seconds
+                    call()
+                }
+            }
             val accepted = retryCall(timeoutMillis = 15_000) {
                 proxy.callMethod<Int>(
                     InterfaceName(interfaceName),
@@ -821,6 +832,9 @@ class NativeInteropPeerTest {
                 roundTrippedFd.release()
             }
 
+            // sd-bus refuses to marshal -1 (EINVAL) so it never reaches the peer — no client can
+            // pass it over SCM_RIGHTS, as fb44864 found for the forward case — and the rejection is
+            // the client's own, not the peer's "Invalid Unix FD".
             val invalidError = runCatching {
                 proxy.callMethod<Int>(
                     InterfaceName(interfaceName),
@@ -832,7 +846,7 @@ class NativeInteropPeerTest {
             }.exceptionOrNull() as? com.monkopedia.sdbus.SdbusException
             assertTrue(invalidError != null, "Expected invalid Unix FD call to fail")
             assertTrue(
-                invalidError.errorMessage.contains("Invalid Unix FD", ignoreCase = true),
+                invalidError.errorMessage.contains("Failed to serialize an UnixFd value"),
                 "Unexpected invalid Unix FD error message: ${invalidError.errorMessage}"
             )
         } finally {
@@ -1100,6 +1114,7 @@ class NativeInteropPeerTest {
 
     private companion object {
         private const val CREATE_PIPE_READ_FD_METHOD = "CreatePipeReadFd"
+        private const val ENABLE_UNIX_FD_PASSING_METHOD = "EnableUnixFdPassing"
         private const val STORE_PIPE_READ_FD_METHOD = "StorePipeReadFd"
         private const val VERIFY_STORED_PIPE_READ_FD_METHOD = "VerifyStoredPipeReadFd"
         private const val TAKE_STORED_PIPE_READ_FD_METHOD = "TakeStoredPipeReadFd"

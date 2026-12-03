@@ -28,13 +28,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.freedesktop.dbus.annotations.DBusInterfaceName
 import org.freedesktop.dbus.annotations.DBusMemberName
+import org.freedesktop.dbus.connections.base.AbstractConnectionBase
 import org.freedesktop.dbus.connections.impl.DirectConnectionBuilder
+import org.freedesktop.dbus.connections.transports.AbstractTransport
 import org.freedesktop.dbus.connections.transports.TransportBuilder
 import org.freedesktop.dbus.exceptions.DBusExecutionException
 import org.freedesktop.dbus.interfaces.DBusInterface
 import org.freedesktop.dbus.messages.DBusSignal
 import org.junit.Assume.assumeTrue
-import org.junit.Ignore
 
 class CrossRuntimeInteropSmokeTest {
     /**
@@ -926,22 +927,10 @@ class CrossRuntimeInteropSmokeTest {
     }
 
     /**
-     * KNOWN FAILING — tracked as #241, do not re-enable without fixing it.
-     *
-     * This case has never worked. Its native half times out for the full
-     * `retryCall(timeoutMillis = 15_000)` budget calling `StorePipeReadFd` on the dbus-java peer;
-     * before the exit-code assertion above became real (#183) the failure was discarded and the case
-     * reported PASSED. The only tell was the clock — PR #185 recorded it as "pass, 15.207s" next to
-     * siblings at 0.05s. It reproduces identically on two dev boxes and on `full-tests-x64`, so it is
-     * a real defect and not an environment artefact.
-     *
-     * `@Ignore` rather than deletion, and rather than an `Assume` that would invent a precondition
-     * this case does not actually have: the report says `skipped`, which is true, and #241 says why.
+     * The dbus-java peer only reads the fds it agreed to accept once the native client's
+     * `EnableUnixFdPassing` call has run [enableAgreedUnixFdPassing]; without it this case timed
+     * out for its full 15s retry budget (#241).
      */
-    @Ignore(
-        "Known failing, tracked as #241: the native client's StorePipeReadFd call to the " +
-            "dbus-java peer never succeeds, so its 15s retry budget always exhausts."
-    )
     @Test
     fun nativeClientRoundTripsUnixFdWithJvmPeerOverDirectBus() {
         assumeCrossRuntimeInteropSelected()
@@ -971,7 +960,9 @@ class CrossRuntimeInteropSmokeTest {
         val connectionAddress = connection.address.toString().replace(",listen=true", "")
         connection.exportObject(
             objectPath,
-            Phase3FdServerObject(objectPath, fdStored, fdHandedBack)
+            Phase3FdServerObject(objectPath, fdStored, fdHandedBack) {
+                enableAgreedUnixFdPassing(connection)
+            }
         )
         val listenFailure = AtomicReference<Throwable?>(null)
         val listenThread = thread(start = true, isDaemon = true, name = "cross-jvm-direct-listen") {
@@ -1457,6 +1448,26 @@ class CrossRuntimeInteropSmokeTest {
         return { setStaticField(field, original) }
     }
 
+    /**
+     * Makes a listening dbus-java `DirectConnection` honour the `NEGOTIATE_UNIX_FD` it agreed to.
+     *
+     * dbus-java (5.2.0, and still in 5.2.2) answers a client's `NEGOTIATE_UNIX_FD` with
+     * `AGREE_UNIX_FD` in SASL server mode but never records the agreement: only its client-mode
+     * path sets `SASL.fileDescriptorSupported`, so the socket provider a listening connection's
+     * reader and writer share keeps fd passing off. The reader then ignores the `SCM_RIGHTS` an
+     * sd-bus client rightly sends, builds the call with an empty fd list, and its
+     * `IncomingMessageThread` dies on an `IndexOutOfBoundsException` in `Message.extractOne`, so
+     * every later call times out (#241). Must run after the connection has authenticated — from a
+     * method handler, before any message carrying an fd is read.
+     */
+    private fun enableAgreedUnixFdPassing(connection: AbstractConnectionBase) {
+        val transport = AbstractConnectionBase::class.java
+            .getDeclaredMethod("getTransport")
+            .apply { isAccessible = true }
+            .invoke(connection) as AbstractTransport
+        transport.transportConnection.socketProviderImpl.setFileDescriptorSupport(true)
+    }
+
     private fun setStaticField(field: Field, value: Any) {
         runCatching {
             field.set(null, value)
@@ -1536,6 +1547,9 @@ class CrossRuntimeInteropSmokeTest {
 
     @DBusInterfaceName("org.monkopedia.sdbus.phase3")
     interface Phase3FdPeer : DBusInterface {
+        @DBusMemberName("EnableUnixFdPassing")
+        fun enableUnixFdPassing(): Int
+
         @DBusMemberName("StorePipeReadFd")
         fun storePipeReadFd(fd: org.freedesktop.dbus.FileDescriptor): Int
 
@@ -1546,9 +1560,15 @@ class CrossRuntimeInteropSmokeTest {
     class Phase3FdServerObject(
         private val path: String,
         private val stored: CountDownLatch,
-        private val handedBack: CountDownLatch
+        private val handedBack: CountDownLatch,
+        private val enableFdPassing: () -> Unit
     ) : Phase3FdPeer {
         private val storedReadFd = AtomicReference<org.freedesktop.dbus.FileDescriptor?>(null)
+
+        override fun enableUnixFdPassing(): Int {
+            enableFdPassing()
+            return 1
+        }
 
         override fun storePipeReadFd(fd: org.freedesktop.dbus.FileDescriptor): Int {
             if (fd.intFileDescriptor < 0) {
