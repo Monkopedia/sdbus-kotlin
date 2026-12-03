@@ -223,6 +223,38 @@ tasks.register("crossRuntimeInteropTests") {
     dependsOn(":cross_test:jvmInteropTest")
 }
 
+// Without a root `test`, the name resolved only into `:codegen:test` and `:plugin:test`, so a bare
+// `./gradlew test` went green — with or without a bus — having run none of the library's suites
+// (#225). The root task now runs them, and refuses up front when there is no session bus rather
+// than letting the bus-less half of `:jvmTest`/`:linuxX64Test` fail one test at a time. Declared
+// as an input per #188.
+val requireSessionBus = tasks.register("requireSessionBus") {
+    description = "Fails unless DBUS_SESSION_BUS_ADDRESS is set; guards `test`."
+    val sessionBus = providers.environmentVariable("DBUS_SESSION_BUS_ADDRESS")
+    inputs.property("DBUS_SESSION_BUS_ADDRESS", sessionBus).optional(true)
+    doLast {
+        if (sessionBus.orNull.isNullOrBlank()) {
+            throw GradleException(
+                """
+                |`test` runs the library's D-Bus suites, which need a session bus, and
+                |DBUS_SESSION_BUS_ADDRESS is not set. Run it under one:
+                |    dbus-run-session -- ./gradlew test
+                |With no bus available, `./gradlew :codegen:test :plugin:test` runs only the
+                |bus-less codegen and plugin suites.
+                """.trimMargin()
+            )
+        }
+    }
+}
+tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
+    mustRunAfter(requireSessionBus)
+}
+tasks.register("test") {
+    group = "verification"
+    description = "Runs the library's test suites (needs a D-Bus session bus)."
+    dependsOn(requireSessionBus, "allTests")
+}
+
 tasks.register("crossRuntimeStressTests") {
     group = "verification"
     description = "Runs opt-in JVM/native stress tests in the dedicated stress_test module."
