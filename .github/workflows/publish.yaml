@@ -23,14 +23,22 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
 
       - name: Publish package
-        # The passphrase goes in through the environment, not a `-P` argument: argv shows up in `ps`
-        # and /proc/*/cmdline for every user on the runner and in Gradle's own logged command line,
-        # while /proc/*/environ is readable only by the same user or root (#198 item 2).
-        run: gradle publish codegen:fatJar
+        # The passphrase must not go in a `-P` argument: argv shows up in `ps` and /proc/*/cmdline
+        # for every user on the runner (#198 item 2). It also can't be a dotted
+        # `ORG_GRADLE_PROJECT_signing.gnupg.passphrase` env var: `gradle` is a `#!/bin/sh` script,
+        # /bin/sh on the Ubuntu runner is dash, and dash drops env vars whose names contain dots
+        # before exec'ing java, so gpg would get no passphrase and signing would fail. Write it to
+        # the user's gradle.properties instead (bash `printf` is a builtin, so it never reaches
+        # argv). Backslashes are doubled because .properties treats `\` as an escape.
         env:
-          ORG_GRADLE_PROJECT_signing.gnupg.passphrase: ${{ secrets.OSSRH_GPG_SECRET_KEY_PASSWORD }}
+          GPG_PASSPHRASE: ${{ secrets.OSSRH_GPG_SECRET_KEY_PASSWORD }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.OSSRH_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.OSSRH_TOKEN }}
+        run: |
+          umask 077
+          mkdir -p ~/.gradle
+          printf 'signing.gnupg.passphrase=%s\n' "${GPG_PASSPHRASE//\\/\\\\}" >> ~/.gradle/gradle.properties
+          gradle publish codegen:fatJar
 
       - name: Release
         uses: softprops/action-gh-release@v2
