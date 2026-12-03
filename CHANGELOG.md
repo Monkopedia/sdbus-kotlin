@@ -7,6 +7,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-03
+
 ### Fixed
 
 - **`Variant().peekValueType()`, `containsValueOfType()` and `toString()` no longer throw on
@@ -633,6 +635,7 @@ Platform-specific surface (#87, issue #82):
 - Add cross-runtime interop and stress test modules.
 - Codegen: package override support and stronger generation tests.
 
+[1.1.1]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v1.1.0
 [1.0.1]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Monkopedia/sdbus-kotlin/releases/tag/v1.0.0

@@ -63,7 +63,7 @@ introspection XML files, conventionally placed in `src/dbusMain`.
 ```
 plugins {
     ...
-    id("com.monkopedia.sdbus.plugin") version "1.1.0"
+    id("com.monkopedia.sdbus.plugin") version "1.1.1"
 }
 
 sdbus {
@@ -135,7 +135,7 @@ module with implementations for `jvm`, `linuxX64`, and `linuxArm64`. Add the dep
 ```
 val nativeMain by getting {
     dependencies {
-       implementation("com.monkopedia:sdbus-kotlin:1.1.0")
+       implementation("com.monkopedia:sdbus-kotlin:1.1.1")
     }
 }
 ```
