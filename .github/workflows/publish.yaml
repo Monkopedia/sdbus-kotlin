@@ -23,8 +23,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev
 
       - name: Publish package
-        run: gradle publish codegen:fatJar -Psigning.gnupg.passphrase='${{ secrets.OSSRH_GPG_SECRET_KEY_PASSWORD }}'
+        # The passphrase goes in through the environment, not a `-P` argument: argv shows up in `ps`
+        # and /proc/*/cmdline for every user on the runner and in Gradle's own logged command line,
+        # while /proc/*/environ is readable only by the same user or root (#198 item 2).
+        run: gradle publish codegen:fatJar
         env:
+          ORG_GRADLE_PROJECT_signing.gnupg.passphrase: ${{ secrets.OSSRH_GPG_SECRET_KEY_PASSWORD }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.OSSRH_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.OSSRH_TOKEN }}
 
