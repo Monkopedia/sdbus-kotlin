@@ -29,7 +29,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   making the in-process fast path slower than a real bus round-trip. Calls with no deadline now
   dispatch on the calling thread: 2000 default calls went from 2000 threads started / 186 ms to
   0 threads / 25 ms. Calls with a finite timeout keep the watchdog so the deadline is still
-  enforced. (#233)
+  enforced. (#233) Observable side effect: for those calls the handler now runs on the caller's
+  thread, as `Duration.ZERO` calls already did, rather than on a `sdbus-jvm-*-timeout` daemon
+  thread, so thread identity, ThreadLocals and the context class loader seen by the handler are
+  the caller's.
 
 ## [1.1.1] - 2026-12-03
 
