@@ -7,6 +7,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Changed
+
+- **JVM `Message.isValid` is now `true` for every message, matching native.** It used to read an
+  internal flag that only some construction paths set, so `createPlainMessage().isValid` (and any
+  error reply's) was `false` on JVM but `true` on native, and `if (!isValid) return` discarded
+  locally built messages on one backend only. This is an observable change on JVM: code that
+  branched on `isValid` there now sees native's answer. Whether a reply carries a usable result is
+  tracked by a separate internal flag; error replies still surface as exceptions. (#256)
+
 ## [1.1.1] - 2026-12-03
 
 ### Fixed

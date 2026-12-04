@@ -154,17 +154,9 @@ expect sealed class Message {
     /**
      * Whether this message wraps a valid underlying D-Bus message.
      *
-     * **Backend-dependent — do not branch on this from common code.** On native it is exactly
-     * "wraps a live `sd_bus_message`", which is `true` for every message this library hands out,
-     * locally built ones included. On the JVM backend it reports an internal flag that only the
-     * paths which build a message from the wire or from a dispatch result set: a message from
-     * [createPlainMessage] reads `false` there, and [MethodCall.createErrorReply] sets the flag
-     * `false` deliberately to mean "this reply carries an error" — a different concept from the
-     * one this property is named for, sharing the same field. So `if (!isValid) return` discards
-     * locally built messages on JVM and keeps them on native. Which of the two definitions this
-     * property should have is unsettled — see
-     * [issue #256](https://github.com/Monkopedia/sdbus-kotlin/issues/256) — so treat the value as
-     * unspecified for anything but native's `msg != null`.
+     * This is `true` for every message this library hands out on both backends, locally built
+     * ones (such as [createPlainMessage]) and error replies from [MethodCall.createErrorReply]
+     * included. It does not say whether a reply carries an error or a usable result.
      */
     val isValid: Boolean
 

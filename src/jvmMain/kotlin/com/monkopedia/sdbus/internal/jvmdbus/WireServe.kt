@@ -164,7 +164,6 @@ internal object WireServe {
                 sender = message.sender,
                 destination = message.destination,
                 path = path,
-                valid = true,
                 empty = args.isEmpty()
             )
             it.payload.addAll(args)

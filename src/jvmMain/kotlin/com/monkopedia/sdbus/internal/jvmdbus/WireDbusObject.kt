@@ -168,7 +168,6 @@ internal class WireDbusObject(
                 sender = inbound?.sender?.value,
                 destination = inbound?.destination?.value,
                 path = objectPath.value,
-                valid = true,
                 empty = false
             )
             call.payload.add(setValue)
@@ -406,7 +405,6 @@ internal class WireDbusObject(
                         sender = inbound?.sender?.value,
                         destination = inbound?.destination?.value,
                         path = objectPath.value,
-                        valid = true,
                         empty = args.isEmpty()
                     )
                     it.payload.addAll(args)
@@ -464,7 +462,6 @@ internal class WireDbusObject(
                 memberName = signalName.value,
                 sender = senderName,
                 path = objectPath.value,
-                valid = true,
                 empty = true
             )
         ) { emitSignal(it) }
