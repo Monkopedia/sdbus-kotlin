@@ -37,7 +37,11 @@ actual sealed class Message {
         val credsEgid: UInt? = null,
         val credsSupplementaryGids: List<UInt>? = null,
         val selinuxContext: String? = null,
-        val valid: Boolean = false,
+        // False only on a reply that must not be consumed as a result: one carrying an error
+        // (createErrorReply) or the placeholder handed to an async callback when no reply was
+        // produced (WireDbusBackend.invalidReply). Deliberately separate from the public
+        // isValid, which on both backends means "wraps a constructed message" (#256).
+        val replyUsable: Boolean = true,
         val empty: Boolean = true
     )
 
@@ -179,8 +183,11 @@ actual sealed class Message {
         val signature = inferSignature(next) ?: return PeekedType(null, null)
         return PeekedType(signature.first(), signature.drop(1).ifEmpty { null })
     }
+
+    // Native's isValid is `msg != null`, true for every message the library hands out. A JVM
+    // Message always wraps its own payload, so it is likewise always true (#256).
     actual val isValid: Boolean
-        get() = metadata.valid
+        get() = true
     actual val isEmpty: Boolean
         get() = payload.isEmpty()
 
@@ -462,7 +469,7 @@ actual class MethodCall internal constructor() : Message() {
             Unit -> emptyList()
             is JvmStaticDispatch.DispatchResult -> {
                 result.reply.error?.let { throw it }
-                if (!result.reply.isValid) {
+                if (!result.reply.metadata.replyUsable) {
                     throw createError(-1, "MethodCall.send failed: invalid reply")
                 }
                 result.reply.payload.toList()
@@ -477,18 +484,17 @@ actual class MethodCall internal constructor() : Message() {
                 sender = metadata.destination,
                 path = path,
                 destination = metadata.sender,
-                valid = true,
                 empty = values.isEmpty()
             ),
             values
         )
     }
     actual fun createReply(): MethodReply = MethodReply(this).also {
-        it.metadata = Metadata(valid = true, empty = true)
+        it.metadata = Metadata(empty = true)
     }
     actual fun createErrorReply(error: SdbusException): MethodReply = MethodReply(this).also {
         it.error = error
-        it.metadata = Metadata(valid = false, empty = true)
+        it.metadata = Metadata(replyUsable = false, empty = true)
     }
     actual var dontExpectReply: Boolean = false
 
@@ -510,7 +516,7 @@ actual class MethodReply internal constructor(private val parentCall: MethodCall
     internal var error: SdbusException? = null
 
     actual fun send(): Unit = run {
-        if (metadata.valid) {
+        if (metadata.replyUsable) {
             metadata = metadata.copy(empty = payload.isEmpty())
         }
         parentCall?.markReplySent(this)

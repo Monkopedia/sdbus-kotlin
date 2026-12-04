@@ -28,7 +28,6 @@ class JvmMessageSupportTest {
                     interfaceName = "org.example.Send",
                     memberName = "Add",
                     path = "/org/example/send",
-                    valid = true,
                     empty = false
                 )
             }
@@ -66,7 +65,6 @@ class JvmMessageSupportTest {
                     interfaceName = "org.example.Send",
                     memberName = "SlowAdd",
                     path = "/org/example/send",
-                    valid = true,
                     empty = false
                 )
             }
@@ -84,6 +82,90 @@ class JvmMessageSupportTest {
                 methodName = "SlowAdd",
                 argCount = 2
             )
+        }
+    }
+
+    // #256: isValid means "wraps a constructed message" on both backends, so an error reply reports
+    // it too. Whether a reply may be consumed as a result is the separate, internal replyUsable.
+    @Test
+    fun replies_reportIsValid_whileOnlyAnErrorReplyIsUnusable() {
+        val call = MethodCall()
+        val ok = call.createReply()
+        val failed = call.createErrorReply(createError(-1, "boom"))
+
+        assertTrue(ok.isValid)
+        assertTrue(failed.isValid, "an error reply still wraps a constructed message")
+        assertTrue(ok.metadata.replyUsable)
+        assertFalse(failed.metadata.replyUsable, "an error reply must stay unusable internally")
+    }
+
+    // #256: the "invalid reply" guards must key on replyUsable, not on the public isValid, or an
+    // unusable reply without an attached error would be consumed as an empty result.
+    @Test
+    fun methodCallSend_rejectsAnUnusableDispatchReply() {
+        JvmStaticDispatch.register(
+            objectPath = "/org/example/send",
+            interfaceName = "org.example.Send",
+            methodName = "Unusable",
+            argCount = 0
+        ) {
+            JvmStaticDispatch.DispatchResult(
+                methodReplyFrom(Message.Metadata(replyUsable = false), emptyList())
+            )
+        }
+        try {
+            val call = MethodCall().also {
+                it.metadata = Message.Metadata(
+                    interfaceName = "org.example.Send",
+                    memberName = "Unusable",
+                    path = "/org/example/send"
+                )
+            }
+
+            val thrown = assertFailsWith<SdbusException> { call.send(Duration.ZERO) }
+            assertTrue(thrown.errorMessage.contains("invalid reply"), thrown.errorMessage)
+        } finally {
+            JvmStaticDispatch.unregister(
+                objectPath = "/org/example/send",
+                interfaceName = "org.example.Send",
+                methodName = "Unusable",
+                argCount = 0
+            )
+        }
+    }
+
+    @Test
+    fun proxyCallMethod_rejectsAnUnusableLocalDispatchReply() {
+        val service = ServiceName("org.example.jvm.unusable.reply")
+        val path = ObjectPath("/org/example/jvm/unusable")
+        val connection = createBusConnection()
+        val proxy = createProxy(connection, service, path, runEventLoopThread = false)
+        JvmStaticDispatch.register(
+            objectPath = path.value,
+            interfaceName = "org.example.Unusable",
+            methodName = "Call",
+            argCount = 0,
+            destination = service.value
+        ) {
+            JvmStaticDispatch.DispatchResult(
+                methodReplyFrom(Message.Metadata(replyUsable = false), emptyList())
+            )
+        }
+        try {
+            val call =
+                proxy.createMethodCall(InterfaceName("org.example.Unusable"), MethodName("Call"))
+            val thrown = assertFailsWith<SdbusException> { proxy.callMethod(call) }
+            assertTrue(thrown.errorMessage.contains("invalid reply"), thrown.errorMessage)
+        } finally {
+            JvmStaticDispatch.unregister(
+                objectPath = path.value,
+                interfaceName = "org.example.Unusable",
+                methodName = "Call",
+                argCount = 0,
+                destination = service.value
+            )
+            proxy.release()
+            connection.release()
         }
     }
 
@@ -128,7 +210,6 @@ class JvmMessageSupportTest {
                 interfaceName = "org.example.jvm.Signal",
                 memberName = "Changed",
                 path = "/org/example/jvm/signal",
-                valid = true,
                 empty = true
             )
         }
@@ -152,7 +233,6 @@ class JvmMessageSupportTest {
                 interfaceName = "org.example.Copy",
                 memberName = "Target",
                 path = "/org/example/copy",
-                valid = true,
                 empty = true
             )
         }

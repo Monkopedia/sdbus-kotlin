@@ -6,6 +6,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MessageApiParityCommonTest {
+    // #256: native's isValid is `msg != null`, true for every message handed out. The JVM backend
+    // used to report an internal flag here that a locally built message never set.
+    @Test
+    fun plainMessage_isValid() {
+        assertTrue(createPlainMessage().isValid, "a constructed message must report isValid")
+    }
+
     @Test
     fun plainMessage_supportsPrimitivePayloadRoundTrip() {
         val message = createPlainMessage()

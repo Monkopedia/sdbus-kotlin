@@ -285,7 +285,6 @@ internal class WireDbusProxy(
             memberName = methodName.value,
             destination = destination.value,
             path = objectPath.value,
-            valid = true,
             empty = true
         )
     }
@@ -459,7 +458,6 @@ internal class WireDbusProxy(
                 sender = inboundSender,
                 destination = destination.value,
                 path = path,
-                valid = true,
                 empty = message.payload.isEmpty()
             )
             it.payload.addAll(message.payload)
@@ -484,7 +482,7 @@ internal class WireDbusProxy(
             Unit -> emptyList()
             is JvmStaticDispatch.DispatchResult -> {
                 result.reply.error?.let { throw it }
-                if (!result.reply.isValid) {
+                if (!result.reply.metadata.replyUsable) {
                     throw createError(-1, "callMethod failed: method returned an invalid reply")
                 }
                 result.reply.payload.toList()
@@ -498,7 +496,6 @@ internal class WireDbusProxy(
                 sender = destination.value,
                 path = path,
                 destination = connection?.uniqueName()?.value ?: destination.value,
-                valid = true,
                 empty = values.isEmpty()
             ),
             values
@@ -508,7 +505,7 @@ internal class WireDbusProxy(
     // A valid, empty reply for a fire-and-forget (dontExpectReply) call, which never surfaces a
     // real reply to the caller.
     private fun emptyReply(): MethodReply =
-        methodReplyFrom(Message.Metadata(valid = true, empty = true), emptyList())
+        methodReplyFrom(Message.Metadata(empty = true), emptyList())
 
     // Sends a METHOD_CALL over the wire with NO_REPLY_EXPECTED and does not wait for a reply
     // (native sd_bus_send parity).
@@ -577,7 +574,6 @@ internal class WireDbusProxy(
                 sender = reply.sender ?: destination.value,
                 path = reply.path ?: path,
                 destination = reply.destination,
-                valid = true,
                 empty = reply.body.isEmpty()
             ),
             fromWireReplyValues(reply.body, reply.signature)
@@ -636,7 +632,7 @@ internal class WireDbusProxy(
                 memberName = methodName,
                 sender = destination.value,
                 path = path,
-                valid = false,
+                replyUsable = false,
                 empty = true
             ),
             emptyList()
@@ -763,7 +759,6 @@ private fun installSignalMatch(
                 sender = wireMessage.sender,
                 path = wireMessage.path,
                 destination = wireMessage.destination,
-                valid = true,
                 empty = wireMessage.body.isEmpty()
             ).withLocalSenderCredentials(wireMessage.sender)
         )
