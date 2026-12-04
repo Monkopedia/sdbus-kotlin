@@ -15,6 +15,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   locally built messages on one backend only. This is an observable change on JVM: code that
   branched on `isValid` there now sees native's answer. Whether a reply carries a usable result is
   tracked by a separate internal flag; error replies still surface as exceptions. (#256)
+  - **One JVM idiom stops working silently:** `currentlyProcessedMessage` read outside a handler
+    returns an empty placeholder on JVM, and that placeholder used to report `isValid == false`. It
+    now reports `true`, so `if (!x.currentlyProcessedMessage.isValid) return` no longer detects
+    "not inside a handler". Native does not match either: there the same read throws. Read
+    `currentlyProcessedMessage` only from inside a handler on both backends.
 
 ## [1.1.1] - 2026-12-03
 
