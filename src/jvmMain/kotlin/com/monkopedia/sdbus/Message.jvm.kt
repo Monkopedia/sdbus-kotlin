@@ -1,6 +1,7 @@
 package com.monkopedia.sdbus
 
 import com.monkopedia.sdbus.internal.jvmdbus.JvmStaticDispatch
+import com.monkopedia.sdbus.internal.jvmdbus.isUnboundedTimeout
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -441,7 +442,9 @@ actual class MethodCall internal constructor() : Message() {
                     "MethodCall.send failed: no static binding for $path:$interfaceName.$methodName/${payload.size}"
                 )
         }
-        val result = if (timeout == 0uL) {
+        // No deadline → run inline; a thread per call only pays off when a finite timeout must be
+        // enforced. #233.
+        val result = if (timeout == 0uL || isUnboundedTimeout(timeout)) {
             invoke()
         } else {
             val value = AtomicReference<Any?>()

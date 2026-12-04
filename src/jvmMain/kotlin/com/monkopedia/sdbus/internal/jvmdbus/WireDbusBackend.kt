@@ -349,7 +349,12 @@ internal class WireDbusProxy(
                 dispatchDestination
             )
         ) {
-            return if (effectiveTimeout == 0uL) {
+            // No deadline (0 = connection default of "none", or an unbounded timeout such as the
+            // high-level invoker's Duration.INFINITE default) → dispatch on the calling thread.
+            // A watchdog thread only earns its keep when there is a deadline to enforce; spawning
+            // one per call to wait forever cost a thread and ~15x the latency of the inline path,
+            // making the same-process fast path slower than a real wire round-trip. #233.
+            return if (effectiveTimeout == 0uL || isUnboundedTimeout(effectiveTimeout)) {
                 callLocalDispatch(message, interfaceName, methodName, path, dispatchDestination)
             } else {
                 callLocalDispatchWithTimeout(
@@ -863,6 +868,14 @@ internal fun Message.Metadata.withLocalSenderCredentials(
 }
 
 // --- value-model <-> marshaller-model bridge -------------------------------------------------
+
+/**
+ * Whether [timeoutMicros] is effectively "wait forever": [kotlin.time.Duration.INFINITE] converts
+ * to `Long.MAX_VALUE` microseconds (~292,000 years), so no deadline can ever fire and there is
+ * nothing for a timeout watchdog to enforce.
+ */
+internal fun isUnboundedTimeout(timeoutMicros: ULong): Boolean =
+    timeoutMicros >= Long.MAX_VALUE.toULong()
 
 private fun microsToMillis(micros: ULong): Long =
     ((micros + 999uL) / 1000uL).toLong().coerceAtLeast(1L)
