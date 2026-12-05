@@ -1,7 +1,8 @@
 package com.monkopedia.sdbus.integration
 
 internal actual object EmptyCollectionWireSupport {
-    // The pure-Java backend reconstructs the body as plain Kotlin values, so a received empty
-    // collection can only be peeked back as the bare container type.
+    // PENDING, undecided (see the expect declaration; #26). Message.peekType infers the
+    // signature from the decoded value, so a received empty collection reports only the bare
+    // container type.
     actual val preservesWireSignatureForEmptyCollections: Boolean = false
 }

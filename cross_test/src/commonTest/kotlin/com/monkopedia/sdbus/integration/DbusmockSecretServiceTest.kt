@@ -65,17 +65,11 @@ import kotlinx.serialization.Serializable
  * Secret Service API.
  *
  * Lives in commonTest so the exact same assertions run against BOTH the native sd-bus backend
- * (`linuxX64Test`) and the JVM wire backend (`jvmTest`). Known JVM backend gaps are
- * gated, not re-tripped:
- * - issue #71 ([peerStructMarshallingSupported]): @Serializable structs cannot be marshalled
- *   to/from a real remote peer, which covers every `(oayays)` Secret transfer.
- * - issue #72 ([peerErrorNameMappingSupported]): foreign error names/messages are discarded
- *   (everything surfaces as AccessDenied), so error-name assertions are gated while the
- *   `assertFailsWith<SdbusException>` part always runs.
- * - issue #74 ([peerGroupedReturnSupported], FOUND BY THIS SUITE): multi-out method replies
- *   (`isGroupedReturn`, the shape codegen emits for 2+-out-arg methods) cannot be
- *   deserialized from a real remote peer, which covers `OpenSession` (vo), service-level
- *   `SearchItems` (aoao) and `Unlock`/`Lock` (aoo).
+ * (`linuxX64Test`) and the JVM wire backend (`jvmTest`). Every assertion runs on both: the
+ * JVM gaps this suite once gated -- struct marshalling to a remote peer (#71), foreign error
+ * names (#72) and multi-out (grouped) replies (#74, found by this suite) -- were all fixed when
+ * the JVM backend moved to the owned wire connection (epic #93), and their capability flags
+ * were deleted under #230.
  *
  * Skips cleanly when python3-dbusmock is not installed (see [DbusmockHarness]).
  */
@@ -85,17 +79,6 @@ class DbusmockSecretServiceTest {
 
     @Test
     fun openSession_plainAlgorithm_createsClosableSessions() = withSecretService("Session") {
-        if (!peerGroupedReturnSupported) {
-            // KNOWN JVM BACKEND BUG (issue #74, found by this suite; see the
-            // peerGroupedReturnSupported KDoc): OpenSession's (v output, o result) grouped
-            // reply cannot be deserialized from a real remote peer, and every flow in this
-            // test starts from it.
-            println(
-                "[DbusmockSecretServiceTest] SKIP OpenSession flows: known JVM backend " +
-                    "grouped-return deserialization gap against remote peers (issue #74)."
-            )
-            return@withSecretService
-        }
         val service = SecretServiceProxy(proxy)
 
         // OpenSession is a multi-out method (v output, o result) consumed as a grouped return.
@@ -157,19 +140,6 @@ class DbusmockSecretServiceTest {
         "Create",
         CollectionSpec(LOGIN_PATH, "Login", locked = false)
     ) {
-        if (!peerStructMarshallingSupported || !peerGroupedReturnSupported) {
-            // KNOWN JVM BACKEND BUGS (issues #71 + #74; see the flags' KDoc): the (oayays)
-            // Secret struct cannot be sent to or decoded from a real remote peer (#71) —
-            // the substance of this whole test — and the OpenSession/CreateItem grouped
-            // replies it builds on cannot be deserialized either (#74).
-            println(
-                "[DbusmockSecretServiceTest] SKIP CreateItem/GetSecret/GetSecrets struct " +
-                    "flows: known JVM backend struct marshalling (issue #71) and " +
-                    "grouped-return (issue #74) gaps against remote peers."
-            )
-            return@withSecretService
-        }
-
         val service = SecretServiceProxy(proxy)
         val session = service.openSession("plain", Variant("")).result
 
@@ -270,17 +240,6 @@ class DbusmockSecretServiceTest {
             assertEquals(emptyList<ObjectPath>(), login.searchItems(mapOf("user" to "bob")))
         }
 
-        if (!peerGroupedReturnSupported) {
-            // KNOWN JVM BACKEND BUG (issue #74, found by this suite; see the
-            // peerGroupedReturnSupported KDoc): the service-level SearchItems reply
-            // (ao unlocked, ao locked) cannot be deserialized from a real remote peer.
-            println(
-                "[DbusmockSecretServiceTest] SKIP service-level SearchItems sub-cases: " +
-                    "known JVM backend grouped-return gap against remote peers (issue #74)."
-            )
-            return@withSecretService
-        }
-
         // Service-level search splits matches into (unlocked, locked).
         val alice = service.searchItems(mapOf("user" to "alice"))
         assertEquals(listOf(mailItem, webItem), alice.unlocked)
@@ -370,13 +329,7 @@ class DbusmockSecretServiceTest {
         CollectionSpec(VAULT_PATH, "Vault", locked = true)
     ) {
         val service = SecretServiceProxy(proxy)
-        // The locked-error paths don't dereference the session, so a placeholder keeps them
-        // running where OpenSession's grouped reply cannot be consumed (issue #74, JVM).
-        val session = if (peerGroupedReturnSupported) {
-            service.openSession("plain", Variant("")).result
-        } else {
-            ObjectPath("/")
-        }
+        val session = service.openSession("plain", Variant("")).result
         val vaultAttrs = mapOf("realm" to "production")
         val vaultItem = seedItem(VAULT_PATH, "Vault secret", vaultAttrs, "top-secret", "text/x")
         installItemMethods(vaultItem)
@@ -385,8 +338,7 @@ class DbusmockSecretServiceTest {
             val vault = SecretCollectionProxy(collectionProxy)
             assertTrue(vault.locked)
 
-            // Reading a secret of an item in a locked collection is rejected. (The error
-            // happens before any secret struct is marshalled, so this runs on both backends.)
+            // Reading a secret of an item in a locked collection is rejected.
             withProxyAt(vaultItem) { itemProxy ->
                 val error =
                     assertFailsWith<SdbusException> {
@@ -395,37 +347,15 @@ class DbusmockSecretServiceTest {
                 assertSecretError(error, "org.freedesktop.Secret.Error.IsLocked")
             }
 
-            if (peerStructMarshallingSupported) {
-                // Creating an item in a locked collection is rejected too.
-                val error = assertFailsWith<SdbusException> {
-                    vault.createItem(
-                        mapOf("org.freedesktop.Secret.Item.Label" to Variant("Denied")),
-                        Secret(session, emptyList(), "nope".toSecretBytes(), "text/plain"),
-                        replace = false
-                    )
-                }
-                assertSecretError(error, "org.freedesktop.Secret.Error.IsLocked")
-            } else {
-                // KNOWN JVM BACKEND BUG (issue #71): the CreateItem call itself cannot be
-                // sent, because its (oayays) secret argument is a struct.
-                println(
-                    "[DbusmockSecretServiceTest] SKIP locked-CreateItem error sub-case: " +
-                        "known JVM backend struct marshalling gap (issue #71)."
+            // Creating an item in a locked collection is rejected too.
+            val createError = assertFailsWith<SdbusException> {
+                vault.createItem(
+                    mapOf("org.freedesktop.Secret.Item.Label" to Variant("Denied")),
+                    Secret(session, emptyList(), "nope".toSecretBytes(), "text/plain"),
+                    replace = false
                 )
             }
-
-            if (!peerGroupedReturnSupported) {
-                // KNOWN JVM BACKEND BUG (issue #74, found by this suite; see the
-                // peerGroupedReturnSupported KDoc): the Unlock/Lock (ao, o) and service
-                // SearchItems (ao, ao) grouped replies driving the rest of this flow cannot
-                // be deserialized from a real remote peer.
-                println(
-                    "[DbusmockSecretServiceTest] SKIP Unlock/Lock round-trip sub-cases: " +
-                        "known JVM backend grouped-return gap against remote peers " +
-                        "(issue #74)."
-                )
-                return@withProxyAt
-            }
+            assertSecretError(createError, "org.freedesktop.Secret.Error.IsLocked")
 
             // Searches report the item on the locked side while the collection is locked.
             assertEquals(listOf(vaultItem), service.searchItems(vaultAttrs).locked)
@@ -440,12 +370,10 @@ class DbusmockSecretServiceTest {
             assertEquals(listOf(vaultItem), search.unlocked)
             assertTrue(search.locked.isEmpty(), "nothing should stay locked after Unlock")
 
-            if (peerStructMarshallingSupported) {
-                withProxyAt(vaultItem) { itemProxy ->
-                    val secret = SecretItemProxy(itemProxy).getSecret(session)
-                    assertEquals("top-secret", secret.value.asSecretText())
-                    assertEquals("text/x", secret.contentType)
-                }
+            withProxyAt(vaultItem) { itemProxy ->
+                val secret = SecretItemProxy(itemProxy).getSecret(session)
+                assertEquals("top-secret", secret.value.asSecretText())
+                assertEquals("text/x", secret.contentType)
             }
 
             // Lock is symmetric.
@@ -463,20 +391,11 @@ class DbusmockSecretServiceTest {
     }
 
     /**
-     * Asserts the D-Bus error name produced by the mocked Secret Service — gated on
-     * [peerErrorNameMappingSupported] (issue #72), where the JVM backend is known to discard
-     * foreign error names. The fact that an [SdbusException] is thrown at all is asserted
-     * unconditionally at each call site via `assertFailsWith`.
+     * Asserts the D-Bus error name produced by the mocked Secret Service survives to the
+     * client (#72). The fact that an [SdbusException] is thrown at all is asserted at each call
+     * site via `assertFailsWith`.
      */
     private fun assertSecretError(error: SdbusException, expectedName: String) {
-        if (!peerErrorNameMappingSupported) {
-            // KNOWN JVM BACKEND BUG (issue #72; see peerErrorNameMappingSupported KDoc).
-            println(
-                "[DbusmockSecretServiceTest] SKIP error-name assertion for $expectedName: " +
-                    "known JVM backend gap (issue #72). Actual name surfaced: ${error.name}"
-            )
-            return
-        }
         assertEquals(expectedName, error.name, "Secret Service error name was not preserved")
     }
 }
@@ -952,21 +871,3 @@ private val ITEM_DELETE_CODE = """
     parent.RemoveObject(str(self.path))
     ret = dbus.ObjectPath('/')
 """.trimIndent()
-
-/**
- * Whether this backend can deserialize multi-out (grouped, `isGroupedReturn = true`) method
- * replies received from a real remote (out-of-process) peer.
- *
- * `true` on the native sd-bus backend. `false` on the JVM backend: `Message.deserialize` on
- * JVM consumes exactly ONE payload value and validates it against the *degrouped tuple*
- * signature of all out-args, so e.g. `OpenSession`'s `(v, o)` reply fails with "signature
- * mismatch expected=(vo) actual=vs" and the service-level `SearchItems`' `(ao, ao)` reply
- * with "expected=(aoao) actual=ao" — the remaining reply arguments are never consumed. This
- * breaks every codegen-generated proxy method for a D-Bus method with 2+ out-args against a
- * real service. Own-server tests miss it because in-process calls short-circuit through
- * JvmStaticDispatch, bypassing wire deserialization entirely.
- *
- * Found by this suite (issue #34); the fix is ticketed as issue #74 — when it lands, flip
- * the JVM actual to `true` so the full assertions enforce parity.
- */
-internal expect val peerGroupedReturnSupported: Boolean

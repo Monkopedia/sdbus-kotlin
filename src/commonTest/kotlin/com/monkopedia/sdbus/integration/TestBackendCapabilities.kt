@@ -1,5 +1,11 @@
 package com.monkopedia.sdbus.integration
 
+// Per-backend test capability flags. Convention (#230): every flag records its provenance -- the
+// issue it encodes and whether it is FIXED (retained only as a regression lever), PENDING (an open
+// bug or undecided divergence), or a PERMANENT limitation -- in its KDoc, and each actual names
+// the same issue. A flag whose actuals are all `true` with no reason to keep it is deleted along
+// with its unreachable branches, not left behind.
+
 /**
  * Whether the active backend delivers a directed (unicast) signal — one with a `DESTINATION` set
  * via [com.monkopedia.sdbus.Signal.setDestination] — only to the targeted peer, and re-exposes the
@@ -11,6 +17,8 @@ package com.monkopedia.sdbus.integration
  * [ExternalApiCoverageTest.directedSignal_isDeliveredOnlyToTargetedProxy] keeps a per-backend lever
  * (any backend that regressed to broadcast would flip its actual to `false` rather than silently
  * weaken the assertion).
+ *
+ * Provenance: #137 -- FIXED; retained deliberately as a regression lever.
  */
 internal expect val backendDeliversDirectedSignalsUnicast: Boolean
 
@@ -19,7 +27,10 @@ internal expect val backendDeliversDirectedSignalsUnicast: Boolean
  * deprecated via [com.monkopedia.sdbus.interfaceFlags].
  *
  * The same annotation on a *member* is served by both backends, so only the interface-level case
- * needs a lever. Measured by [VtableFlagIntrospectionTest]; tracked in #193.
+ * needs a lever. Measured by [VtableFlagIntrospectionTest].
+ *
+ * Provenance: #193 -- PENDING (open): the JVM backend reads no vtable `Flags`, so its `false` is
+ * the gap #193 tracks, not an accepted limitation.
  */
 internal expect val backendServesInterfaceLevelDeprecated: Boolean
 
@@ -28,7 +39,9 @@ internal expect val backendServesInterfaceLevelDeprecated: Boolean
  * property registered with a non-default
  * [com.monkopedia.sdbus.Flags.PropertyUpdateBehaviorFlags].
  *
- * Measured by [VtableFlagIntrospectionTest]; tracked in #193.
+ * Measured by [VtableFlagIntrospectionTest].
+ *
+ * Provenance: #193 -- PENDING (open), same gap as [backendServesInterfaceLevelDeprecated].
  */
 internal expect val backendServesEmitsChangedSignal: Boolean
 
@@ -38,6 +51,9 @@ internal expect val backendServesEmitsChangedSignal: Boolean
  *
  * Unlike the two above this is not a backend capability but a defect on whichever backend reports
  * `false` -- both did until #197. Measured by [VtableFlagIntrospectionTest].
+ *
+ * Provenance: native fixed by #197; the JVM `false` is PENDING on #193 (open). Only the advertised
+ * introspection is missing there -- the JVM backend does honour no-reply behaviourally.
  */
 internal expect val backendServesMethodNoReply: Boolean
 
@@ -58,5 +74,7 @@ internal expect val backendServesMethodNoReply: Boolean
  * So do not read `false` as "fine on JVM" or `true` as "settled in native's favour". Whoever
  * closes #193 flips an `actual` or deletes the flag; until then [PropertiesChangedFlagParityTest]
  * pins both sides so neither can move unobserved.
+ *
+ * Provenance: #193 -- PENDING (open decision; PR #231 priced one answer and was not merged).
  */
 internal expect val backendHonoursEmitsChangedSignalOnEmit: Boolean

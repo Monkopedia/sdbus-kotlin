@@ -100,12 +100,8 @@ import kotlinx.coroutines.withTimeout
  *   asserted for the real methods; property-backed state uses the `ConnectDevice` /
  *   `DisconnectDevice` mock conveniences, which update both.
  *
- * ## Known backend gaps (gated, not re-tripped)
- *
- * The BlueZ wire profile is dicts/object-paths/arrays — no structs (#71) and no multi-out
- * methods (#74) anywhere in the covered surface, so only issue #72 needs gating:
- * `org.bluez.Error.*` error-name assertions run behind [peerErrorNameMappingSupported] while
- * the `assertFailsWith<SdbusException>` part always runs on both backends.
+ * The `org.bluez.Error.*` error-name assertions run on both backends: the JVM backend used to
+ * discard foreign error names (#72), fixed when it moved to the owned wire connection (epic #93).
  *
  * Lives in commonTest so the exact same assertions run against BOTH the native sd-bus backend
  * (`linuxX64Test`) and the JVM wire backend (`jvmTest`). Skips cleanly when
@@ -489,20 +485,11 @@ class DbusmockBluezTest {
     }
 
     /**
-     * Asserts the `org.bluez.Error.*` name produced by the BlueZ-shaped peer — gated on
-     * [peerErrorNameMappingSupported] (issue #72), where the JVM backend is known to discard
-     * foreign error names. The fact that an [SdbusException] is thrown at all is asserted
-     * unconditionally at each call site via `assertFailsWith`.
+     * Asserts the `org.bluez.Error.*` name produced by the BlueZ-shaped peer survives to the
+     * client (#72). The fact that an [SdbusException] is thrown at all is asserted at each call
+     * site via `assertFailsWith`.
      */
     private fun assertBluezError(error: SdbusException, expectedName: String) {
-        if (!peerErrorNameMappingSupported) {
-            // KNOWN JVM BACKEND BUG (issue #72; see peerErrorNameMappingSupported KDoc).
-            println(
-                "[DbusmockBluezTest] SKIP error-name assertion for $expectedName: known JVM " +
-                    "backend gap (issue #72). Actual name surfaced: ${error.name}"
-            )
-            return
-        }
         assertEquals(expectedName, error.name, "BlueZ error name was not preserved")
     }
 }

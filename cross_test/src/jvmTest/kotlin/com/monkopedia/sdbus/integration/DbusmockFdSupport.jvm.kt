@@ -27,12 +27,6 @@ import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 
 /**
- * Struct marshalling to/from remote peers is supported since the issue #71 fix (structs are
- * decomposed into wire-shaped values via JvmValueCodec on the way to/from the wire marshaller).
- */
-internal actual val peerStructMarshallingSupported: Boolean = true
-
-/**
  * Closes #83: with the owned-connection (wire) JVM backend, raw fds round-trip natively via
  * junixsocket SCM_RIGHTS, so the cross-process unix-fd case runs against a real dbusmock peer. We
  * surface a real pipe through junixsocket's native primitives (the same path the library uses for
@@ -131,16 +125,3 @@ private object JunixFdBridge {
         throw e.targetException ?: e
     }
 }
-
-/**
- * Foreign error names/messages are preserved verbatim since the issue #72 fix (remote error
- * replies construct SdbusException(wireName, wireMessage) instead of going through the errno mapping).
- */
-internal actual val peerErrorNameMappingSupported: Boolean = true
-
-/**
- * Multi-out (grouped) replies from remote peers are supported since the issue #74 fix
- * (structured deserialization consumes one reply value per out-arg via the common
- * degrouping machinery).
- */
-internal actual val peerGroupedReturnSupported: Boolean = true
