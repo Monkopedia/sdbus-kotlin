@@ -67,6 +67,10 @@ assert each backend's real contract. Backend behavioural differences are pinned 
 capability flags in `TestBackendCapabilities.kt` (e.g. `backendDeliversDirectedSignalsUnicast`,
 both `true` since #137) so a regression on one backend fails the shared test rather than silently
 weakening it.
+Every such flag records its provenance (#230): the issue it encodes, and whether it is *fixed*
+(kept only as a regression lever), *pending* (an open bug or undecided divergence) or a *permanent*
+limitation. A flag whose actuals have all become `true` is deleted with its unreachable branches
+unless its KDoc says why it is kept.
 
 ## Methodology & caveats
 

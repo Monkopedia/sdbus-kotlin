@@ -33,8 +33,6 @@ import platform.posix.pipe
 import platform.posix.read
 import platform.posix.write
 
-internal actual val peerStructMarshallingSupported: Boolean = true
-
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun createTestPipe(): Pair<Int, Int>? = memScoped {
     val fds = allocArray<IntVar>(2)
@@ -60,12 +58,3 @@ internal actual fun readFromFd(fd: Int, maxBytes: Int): ByteArray? {
 internal actual fun closeTestFd(fd: Int) {
     close(fd)
 }
-
-/** See the expect declaration (DbusmockForeignErrorTest.kt): sd-bus preserves foreign error names. */
-internal actual val peerErrorNameMappingSupported: Boolean = true
-
-/**
- * See the expect declaration (DbusmockSecretServiceTest.kt): the native backend deserializes
- * multi-out (grouped) replies from remote peers correctly.
- */
-internal actual val peerGroupedReturnSupported: Boolean = true

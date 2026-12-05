@@ -111,25 +111,14 @@ class DbusmockForeignErrorTest {
 
     /**
      * Asserts that [error]'s name (and, when given, message) match what the foreign peer put
-     * in its error reply — gated on [peerErrorNameMappingSupported] where the JVM backend is
-     * known to discard both (the `SdbusException` is still thrown, which is asserted unconditionally
-     * at each call site via `assertFailsWith`).
+     * in its error reply (#72). That an `SdbusException` is thrown at all is asserted at each
+     * call site via `assertFailsWith`.
      */
     private fun assertForeignError(
         error: SdbusException,
         expectedName: String,
         expectedMessage: String? = null
     ) {
-        if (!peerErrorNameMappingSupported) {
-            // KNOWN JVM BACKEND BUG (issue #72, found by this suite; see the
-            // peerErrorNameMappingSupported KDoc for full details).
-            println(
-                "[DbusmockForeignErrorTest] SKIP name/message assertions for $expectedName: " +
-                    "known JVM backend gap (foreign error names are discarded). " +
-                    "Actual name surfaced: ${error.name}"
-            )
-            return
-        }
         assertEquals(expectedName, error.name, "foreign D-Bus error name was not preserved")
         if (expectedMessage != null) {
             assertEquals(
@@ -149,19 +138,3 @@ class DbusmockForeignErrorTest {
             "raise dbus.exceptions.DBusException('$message', name='$errorName')"
         )
 }
-
-/**
- * Whether this backend preserves the D-Bus error name and message of error replies received
- * from a real remote (out-of-process) peer.
- *
- * `true` on both backends. On native sd-bus the wire error name/message land verbatim in
- * [com.monkopedia.sdbus.SdbusException]'s `name`/`errorMessage`. On the JVM the owned wire backend
- * likewise copies the wire ERROR_NAME / message straight into [com.monkopedia.sdbus.SdbusException]
- * (see `WireDbusProxy.callRemote`) instead of squeezing them through the errno-based
- * `createError` mapping.
- *
- * Found by this suite (issue #36) against the old dbus-java backend, which mapped every foreign
- * error to `org.freedesktop.DBus.Error.AccessDenied`; fixed under issue #72 when the JVM backend
- * moved to the owned wire connection (epic #93). Both actuals are now `true`.
- */
-internal expect val peerErrorNameMappingSupported: Boolean

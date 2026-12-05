@@ -173,29 +173,20 @@ class DbusmockTypeMatrixTest {
             echo("EchoV", Variant(ObjectPath("/in/variant"))).get<ObjectPath>()
         )
 
-        if (peerStructMarshallingSupported) {
-            // Receive direction for a struct inside a variant (constructed by the foreign peer).
-            addMethod(
-                "MakeVStruct",
-                "",
-                "v",
-                "import dbus; ret = dbus.Struct((5, 'five'), signature='is', variant_level=1)"
-            )
-            val vStruct = proxy.callMethod<Variant>(iface, MethodName("MakeVStruct")) {}
-            assertEquals(SimpleStruct(5, "five"), vStruct.get<SimpleStruct>())
+        // Receive direction for a struct inside a variant (constructed by the foreign peer).
+        addMethod(
+            "MakeVStruct",
+            "",
+            "v",
+            "import dbus; ret = dbus.Struct((5, 'five'), signature='is', variant_level=1)"
+        )
+        val vStruct = proxy.callMethod<Variant>(iface, MethodName("MakeVStruct")) {}
+        assertEquals(SimpleStruct(5, "five"), vStruct.get<SimpleStruct>())
 
-            assertEquals(
-                SimpleStruct(5, "five"),
-                echo("EchoV", Variant(SimpleStruct(5, "five"))).get<SimpleStruct>()
-            )
-        } else {
-            // KNOWN JVM BACKEND BUG (found by this suite; ticketed separately from issue #35;
-            // see peerStructMarshallingSupported KDoc for full details).
-            println(
-                "[DbusmockTypeMatrixTest] SKIP variant-wrapped struct sub-cases: " +
-                    "known JVM backend struct marshalling gap against remote peers."
-            )
-        }
+        assertEquals(
+            SimpleStruct(5, "five"),
+            echo("EchoV", Variant(SimpleStruct(5, "five"))).get<SimpleStruct>()
+        )
     }
 
     // --- Arrays ----------------------------------------------------------------------------
@@ -292,16 +283,6 @@ class DbusmockTypeMatrixTest {
     @Test
     fun structs_receivedFromForeignPeer_deserializeCorrectly() =
         withDbusmockPeer("MatrixStructIn") {
-            if (!peerStructMarshallingSupported) {
-                // KNOWN JVM BACKEND BUG (see peerStructMarshallingSupported KDoc): struct replies
-                // from a real remote peer fail signature validation ("expected=(is) actual=ai").
-                println(
-                    "[DbusmockTypeMatrixTest] SKIP struct receive sub-cases: known JVM backend " +
-                        "struct marshalling gap against remote peers."
-                )
-                return@withDbusmockPeer
-            }
-
             // Receive-direction struct coverage: the foreign peer constructs the struct values,
             // our client only deserializes them.
             addMethod("MakeStruct", "", "(is)", "ret = (99, 'ninety-nine')")
@@ -331,15 +312,6 @@ class DbusmockTypeMatrixTest {
 
     @Test
     fun structs_roundTripThroughForeignPeer() = withDbusmockPeer("MatrixStruct") {
-        if (!peerStructMarshallingSupported) {
-            // KNOWN JVM BACKEND BUG (see peerStructMarshallingSupported KDoc).
-            println(
-                "[DbusmockTypeMatrixTest] SKIP struct round-trip sub-cases: known JVM backend " +
-                    "struct marshalling gap against remote peers."
-            )
-            return@withDbusmockPeer
-        }
-
         addEcho("EchoStruct", "(is)")
         assertEchoes("EchoStruct", SimpleStruct(99, "ninety-nine"))
 
@@ -542,21 +514,6 @@ class DbusmockTypeMatrixTest {
         )
     }
 }
-
-/**
- * Whether this backend can marshal custom @Serializable struct values to/from a real remote
- * (out-of-process) peer.
- *
- * `true` on both backends. The native sd-bus backend always supported it; on the JVM the owned
- * wire backend decomposes structs into wire-shaped values carrying their exact signature
- * ([com.monkopedia.sdbus.Message.JvmStructPayload]) on the way to and from the marshaller, so a
- * struct argument or reply round-trips against a remote peer.
- *
- * Found by this suite (issue #35) against the old dbus-java backend, which failed to marshal
- * structs to/from remote destinations; fixed under issue #71 and the owned wire marshaller
- * (epic #93). Both actuals are now `true`.
- */
-internal expect val peerStructMarshallingSupported: Boolean
 
 /**
  * Creates a unidirectional pipe and returns `(readFd, writeFd)`, or `null` when raw file
