@@ -11,12 +11,11 @@ package com.monkopedia.sdbus.integration
  * an empty collection are exercised on both backends regardless.
  *
  * Provenance: added under #26 (PR #55) against the since-retired dbus-java backend. **PENDING,
- * not a recorded decision**: nobody has ruled whether the JVM result is a permanent
- * limitation or a gap to close, and no issue tracks it. It is not inherent to the wire format --
- * the owned JVM wire backend (epic #93) receives the body's SIGNATURE header and could report it
- * -- and it still diverges there: flipping the JVM actual to `true` fails all six empty-signal-body
- * cases (`a` for `as`, `a{}` for `a{sv}`, ...), re-measured 2026-12. Whoever decides flips the JVM
- * actual or records the limitation here.
+ * tracked by #320** as a gap to close, not a recorded permanent limitation. It is not inherent
+ * to the wire format -- the owned JVM wire backend (epic #93) receives the body's SIGNATURE
+ * header and could report it -- and it still diverges there: flipping the JVM actual to `true`
+ * fails all six empty-signal-body cases (`a` for `as`, `a{}` for `a{sv}`, ...), re-measured
+ * 2026-12. Fixing #320 flips the JVM actual to `true` and removes this flag.
  */
 internal expect object EmptyCollectionWireSupport {
     /** True when peeking a received empty collection reports its full element signature. */
