@@ -230,8 +230,8 @@ expect sealed class Message {
      * **On the JVM backend no credential ever describes another process.** Credentials are
      * attached on exactly one path there — a received signal whose sender resolves to another
      * connection inside this same JVM — and the values attached are read from the *receiving*
-     * process (`ProcessHandle.current()`, `com.sun.security.auth.module.UnixSystem` and
-     * `/proc/self`), which on that path is the same process. Every other message, including any
+     * process (`ProcessHandle.current()` for the pid; every id from `/proc/self/status`, the
+     * SELinux label from `/proc/self/attr/current`), which on that path is the same process. Every other message, including any
      * signal or method call that came from a different process, carries no credentials at all, so
      * these accessors throw.
      * Resolving an external peer would need a `GetConnectionCredentials` call the backend does not
