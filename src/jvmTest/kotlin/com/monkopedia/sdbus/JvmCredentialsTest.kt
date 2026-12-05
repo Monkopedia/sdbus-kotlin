@@ -1,6 +1,5 @@
 package com.monkopedia.sdbus
 
-import com.sun.security.auth.module.UnixSystem
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,11 +16,10 @@ import kotlinx.coroutines.withTimeout
  * enforcing, or a thrown [SdbusException] otherwise. The native backend covers the same surface
  * against the live POSIX identity in CredentialsIntegrationTest.
  *
- * The euid/egid expectations are read from `/proc/self/status` rather than from
- * `com.sun.security.auth.module.UnixSystem`, which reports `getuid()`/`getgid()` — the REAL ids.
- * On the test runner the two agree, so only a process whose effective identity differs from its
- * real one can tell them apart; asserting against the real ids would re-encode the very
- * substitution issue #247 removed, and would pass no matter which column the backend read.
+ * Every id expectation is read from `/proc/self/status` (real = column 1, effective = column 2),
+ * independently of the backend's parser. On the test runner real and effective agree, so only a
+ * process whose effective identity differs from its real one can tell them apart; the column choice
+ * itself is pinned by WireSenderCredentialsTest against crafted status text (issues #247, #260).
  *
  * Needs a real session bus, and every job that runs it wraps the build in `dbus-run-session`, so an
  * unreachable bus is a broken environment: the factory's throw is left to FAIL the test rather than
@@ -31,11 +29,11 @@ class JvmCredentialsTest {
 
     // Read independently of the backend's own parser, so this is an oracle rather than a mirror.
     // The Uid:/Gid: lines are real, effective, saved-set, filesystem.
-    private fun effectiveIdOfThisProcess(prefix: String): UInt =
+    private fun idOfThisProcess(prefix: String, column: Int): UInt =
         File("/proc/self/status").readLines()
             .first { it.startsWith(prefix) }
             .split('\t', ' ')
-            .filter(String::isNotEmpty)[2]
+            .filter(String::isNotEmpty)[column]
             .toUInt()
 
     @Test
@@ -46,11 +44,10 @@ class JvmCredentialsTest {
         val interfaceName = InterfaceName("com.monkopedia.sdbus.jvmcreds.$suffix.Interface")
         val signalName = SignalName("Ping")
         val expectedPid = ProcessHandle.current().pid().toInt()
-        val unix = UnixSystem()
-        val expectedUid = unix.uid.toUInt()
-        val expectedGid = unix.gid.toUInt()
-        val expectedEuid = effectiveIdOfThisProcess("Uid:")
-        val expectedEgid = effectiveIdOfThisProcess("Gid:")
+        val expectedUid = idOfThisProcess("Uid:", 1)
+        val expectedGid = idOfThisProcess("Gid:", 1)
+        val expectedEuid = idOfThisProcess("Uid:", 2)
+        val expectedEgid = idOfThisProcess("Gid:", 2)
 
         val serverConnection = createSessionBusConnection(service)
         val proxyConnection = createSessionBusConnection()

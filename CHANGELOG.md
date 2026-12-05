@@ -23,6 +23,15 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Fixed
 
+- **JVM sender credentials now read every id from `/proc/self/status`.** `credsUid`, `credsGid`
+  and `credsSupplementaryGids` came from the JDK-internal `com.sun.security.auth.module.UnixSystem`
+  while the effective ids came from `/proc/self/status`; all of them now come from the `Uid:`,
+  `Gid:` and `Groups:` lines of that one file. Observable change: `credsGid` is now the process's
+  running real GID. `UnixSystem` reported the *login* GID from the passwd entry, which differs
+  only for a process whose real GID is not its account's primary group (e.g. under `sg`/`newgrp`
+  or a service manager that sets a different group). An id that cannot be read still leaves its
+  accessor throwing rather than being filled from another source; an empty `Groups:` line reads
+  as an empty list. (#260)
 - **Same-process JVM method calls no longer start a thread per call.** With the high-level
   invoker's default `Duration.INFINITE` timeout (and `MethodCall.send(Duration.INFINITE)`), every
   call to an object served in the same process started a watchdog thread just to wait forever,

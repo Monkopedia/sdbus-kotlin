@@ -790,34 +790,69 @@ internal data class WireSenderCredentials(
     val selinuxContext: String?
 )
 
-// The EFFECTIVE uid/gid of this process, which the JDK does not expose anywhere: it has no
-// geteuid()/getegid() binding, and com.sun.security.auth.module.UnixSystem reports only the REAL
-// ids. The kernel publishes both in /proc/self/status, whose `Uid:` and `Gid:` lines carry four
-// values -- real, effective, saved-set, filesystem -- so the second one is the effective id.
-// Answering an effective-id accessor with the real id is a plausible wrong answer rather than a
-// failure (issue #247), so when the file is missing or unparseable this yields null: the fields
-// stay unset and the accessors throw, like every other unavailable credential.
-internal fun effectiveIdFromProcStatus(status: String, prefix: String): UInt? =
+// This process's ids, all read from /proc/self/status (issue #260). The JDK has no
+// geteuid()/getegid() binding, and com.sun.security.auth.module.UnixSystem (a JDK-internal class
+// in jdk.security.auth) answers only part of the question -- and not quite the part its names
+// suggest: libjaas takes the gid from getpwuid_r(getuid())->pw_gid, the LOGIN gid of the passwd
+// entry, not the running real gid. The kernel publishes every id on three lines: `Uid:` and
+// `Gid:` each carry four columns -- real, effective, saved-set, filesystem -- and `Groups:` carries
+// the supplementary set (the same list getgroups() returns), so one file answers them all.
+//
+// Degradation: answering an accessor with a different id is a plausible wrong answer rather than
+// a failure (issue #247), so an id that cannot be read is null -- the field stays unset and its
+// accessor throws, like every other unavailable credential -- and is never filled from another
+// column or another source. A missing or unreadable file nulls all five; a missing or malformed
+// line nulls only the ids that line carries.
+
+/** Column [column] (0 = real, 1 = effective, 2 = saved-set, 3 = fs) of the `Uid:`/`Gid:` line. */
+internal fun idFromProcStatus(status: String, prefix: String, column: Int): UInt? =
     status.lineSequence()
         .firstOrNull { it.startsWith(prefix) }
         ?.removePrefix(prefix)
         ?.split('\t', ' ')
         ?.filter(String::isNotEmpty)
-        ?.getOrNull(1)
+        ?.getOrNull(column)
         ?.toUIntOrNull()
+
+internal fun effectiveIdFromProcStatus(status: String, prefix: String): UInt? =
+    idFromProcStatus(status, prefix, column = 1)
+
+internal fun realIdFromProcStatus(status: String, prefix: String): UInt? =
+    idFromProcStatus(status, prefix, column = 0)
+
+// The `Groups:` line. An EMPTY line is a process with no supplementary groups and yields an empty
+// list (a real answer, as getgroups() returning 0 is); a missing line, or any entry that is not an
+// id, yields null rather than a partial list that would under-report membership.
+internal fun supplementaryGidsFromProcStatus(status: String): List<UInt>? {
+    val line = status.lineSequence().firstOrNull { it.startsWith("Groups:") } ?: return null
+    val ids = line.removePrefix("Groups:").split('\t', ' ').filter(String::isNotEmpty)
+    return ids.map { it.toUIntOrNull() ?: return null }
+}
+
+internal fun wireCredentialsFromProcStatus(
+    pid: Int?,
+    status: String?,
+    selinuxContext: String?
+): WireSenderCredentials = WireSenderCredentials(
+    pid = pid,
+    uid = status?.let { realIdFromProcStatus(it, "Uid:") },
+    euid = status?.let { effectiveIdFromProcStatus(it, "Uid:") },
+    gid = status?.let { realIdFromProcStatus(it, "Gid:") },
+    egid = status?.let { effectiveIdFromProcStatus(it, "Gid:") },
+    supplementaryGids = status?.let(::supplementaryGidsFromProcStatus),
+    selinuxContext = selinuxContext
+)
 
 // Credentials of THIS process, used for senders that are one of our own connections (resolved via
 // LocalJvmServiceRegistry). A signal that traversed the bus carries the authoritative sender (the
 // bus stamps it), and for a same-process sender that is this very process -- so reporting the local
 // process credentials is correct and matches the dbus-java backend's local short-circuit
-// (resolveSenderCredentials -> localProcessCredentialsOrNull). Each id comes from a source that
-// reports THAT id: the real ones from UnixSystem, the effective ones from /proc/self/status (see
-// [effectiveIdFromProcStatus]). Credentials of an EXTERNAL sender would require a
-// GetConnectionCredentials bus call, which cannot run on the reader thread that delivers signals
-// without deadlocking; no test needs it, so it is intentionally left out here.
-private val localProcessWireCredentials: WireSenderCredentials by lazy {
+// (resolveSenderCredentials -> localProcessCredentialsOrNull). Every id comes from
+// /proc/self/status (see [wireCredentialsFromProcStatus]). Credentials of an EXTERNAL sender would
+// require a GetConnectionCredentials bus call, which cannot run on the reader thread that delivers
+// signals without deadlocking; no test needs it, so it is intentionally left out here.
+internal fun readLocalProcessWireCredentials(): WireSenderCredentials {
     val pid = runCatching { ProcessHandle.current().pid().toInt() }.getOrNull()
-    val unix = runCatching { com.sun.security.auth.module.UnixSystem() }.getOrNull()
     val procStatus = runCatching {
         java.nio.file.Files.readString(java.nio.file.Paths.get("/proc/self/status"))
     }.getOrNull()
@@ -826,15 +861,11 @@ private val localProcessWireCredentials: WireSenderCredentials by lazy {
             .trim('\u0000', ' ')
             .ifEmpty { null }
     }.getOrNull()
-    WireSenderCredentials(
-        pid = pid,
-        uid = unix?.uid?.toUInt(),
-        euid = procStatus?.let { effectiveIdFromProcStatus(it, "Uid:") },
-        gid = unix?.gid?.toUInt(),
-        egid = procStatus?.let { effectiveIdFromProcStatus(it, "Gid:") },
-        supplementaryGids = unix?.groups?.map { it.toUInt() },
-        selinuxContext = selinuxContext
-    )
+    return wireCredentialsFromProcStatus(pid, procStatus, selinuxContext)
+}
+
+private val localProcessWireCredentials: WireSenderCredentials by lazy {
+    readLocalProcessWireCredentials()
 }
 
 // [creds] is a parameter only so a test can drive this mapping with five distinct ids: on any real
