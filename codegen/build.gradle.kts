@@ -23,8 +23,10 @@ dependencies {
     testImplementation(project(":"))
     testImplementation(libs.kotlin.compiler.embeddable)
     testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter-api:5.8.2")
-    testImplementation("org.junit.jupiter:junit-jupiter-params:5.8.2")
+    // kotlin("test") resolves to kotlin-test-junit5, which supplies junit-jupiter-api, the
+    // engine and the junit-bom platform; params is the one artifact it does not bring, so it is
+    // declared without a version and the BOM picks it.
+    testImplementation("org.junit.jupiter:junit-jupiter-params")
 }
 
 tasks.register("fatJar", type = Jar::class) {
@@ -41,10 +43,6 @@ tasks.register("fatJar", type = Jar::class) {
 
 application {
     mainClass.set("com.monkopedia.sdbus.Xml2KotlinKt")
-}
-
-ktlint {
-    this.android.set(true)
 }
 
 tasks.test {
