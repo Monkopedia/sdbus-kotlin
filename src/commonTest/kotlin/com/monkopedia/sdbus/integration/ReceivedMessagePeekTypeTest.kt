@@ -2,8 +2,12 @@ package com.monkopedia.sdbus.integration
 
 import com.monkopedia.sdbus.InterfaceName
 import com.monkopedia.sdbus.Message
+import com.monkopedia.sdbus.MethodCall
 import com.monkopedia.sdbus.MethodName
+import com.monkopedia.sdbus.MethodReply
 import com.monkopedia.sdbus.ObjectPath
+import com.monkopedia.sdbus.PropertyName
+import com.monkopedia.sdbus.Proxy
 import com.monkopedia.sdbus.ServiceName
 import com.monkopedia.sdbus.SignalName
 import com.monkopedia.sdbus.Variant
@@ -13,11 +17,14 @@ import com.monkopedia.sdbus.createObject
 import com.monkopedia.sdbus.createProxy
 import com.monkopedia.sdbus.deserialize
 import com.monkopedia.sdbus.method
+import com.monkopedia.sdbus.prop
 import com.monkopedia.sdbus.serialize
 import com.monkopedia.sdbus.signal
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -133,10 +140,25 @@ class ReceivedMessagePeekTypeTest {
         }
     }
 
-    // Both ends of a method call: the server peeks the call it received, the client the reply.
+    // Both ends of a method call: the server peeks the call it received, the client the reply,
+    // through each way a raw call can be made. On JVM a same-process call skips the bus, so each
+    // of these is a separate dispatch path that must carry the signature itself.
     @Test
-    fun receivedMethodCallAndReply_peekTheWireSignature() {
-        val ids = uniqueFixtureIds("method")
+    fun receivedMethodCallAndReply_viaProxyCallMethod_peekTheWireSignature() =
+        withMethodFixture("viaProxy") { proxy, call -> proxy.callMethod(call) }
+
+    // MethodCall.send with no deadline: on JVM the same-process dispatch runs inline.
+    @Test
+    fun receivedMethodCallAndReply_viaSendWithoutDeadline_peekTheWireSignature() =
+        withMethodFixture("viaSendInf") { _, call -> call.send(Duration.INFINITE) }
+
+    // MethodCall.send with a deadline: on JVM the dispatch runs on a watchdog thread.
+    @Test
+    fun receivedMethodCallAndReply_viaSendWithDeadline_peekTheWireSignature() =
+        withMethodFixture("viaSendDeadline") { _, call -> call.send(5.seconds) }
+
+    private fun withMethodFixture(suffix: String, invoke: (Proxy, MethodCall) -> MethodReply) {
+        val ids = uniqueFixtureIds(suffix)
         val serverConnection = createBusConnection(ids.service)
         val proxyConnection = createBusConnection()
         val obj = createObject(serverConnection, ids.path)
@@ -157,29 +179,47 @@ class ReceivedMessagePeekTypeTest {
                 call<Map<String, Variant>> { emptyMap() }
             }
         }
+        // A property on a second interface, so the object serves Properties at all; ids.iface
+        // itself has none, so GetAll on it replies with an empty a{sv}.
+        val propsRegistration = obj.addVTable(InterfaceName("${ids.iface.value}.Props")) {
+            prop(PropertyName("Label")) { withGetter { "label" } }
+        }
         serverConnection.startEventLoop()
         val proxy = createProxy(proxyConnection, ids.service, ids.path, runEventLoopThread = false)
 
         try {
             val call = proxy.createMethodCall(ids.iface, MethodName("Inspect"))
             call.appendMixedBody()
-            val serverSaw = proxy.callMethod(call).deserialize<String>()
+            val serverSaw = invoke(proxy, call).deserialize<String>()
             assertEquals(expectedPositions.joinToString(","), serverSaw, "server-side call")
 
-            val reply = proxy.callMethod(proxy.createMethodCall(ids.iface, MethodName("EmptyDict")))
+            val reply = invoke(proxy, proxy.createMethodCall(ids.iface, MethodName("EmptyDict")))
             assertEquals("a:{sv}", reply.peekString(), "client-side reply")
             assertEquals(emptyMap(), reply.deserialize<Map<String, Variant>>())
             assertEquals("null:null", reply.peekString(), "client-side reply after the read")
+
+            // A standard-interface reply: the backend serves GetAll itself, with no handler
+            // declaring its signature.
+            val getAll = proxy.createMethodCall(PROPERTIES_INTERFACE, MethodName("GetAll"))
+            getAll.serialize(ids.iface.value)
+            val properties = invoke(proxy, getAll)
+            assertEquals("a:{sv}", properties.peekString(), "GetAll reply with no properties")
+            assertEquals(emptyMap(), properties.deserialize<Map<String, Variant>>())
         } finally {
             runBlocking {
                 proxyConnection.stopEventLoop()
                 serverConnection.stopEventLoop()
             }
+            propsRegistration.release()
             registration.release()
             proxy.release()
             obj.release()
             proxyConnection.release()
             serverConnection.release()
         }
+    }
+
+    private companion object {
+        val PROPERTIES_INTERFACE = InterfaceName("org.freedesktop.DBus.Properties")
     }
 }

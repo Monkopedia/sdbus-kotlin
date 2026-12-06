@@ -81,19 +81,9 @@ actual sealed class Message {
         wireBodyTypes = types.takeIf { it.size == payload.size }
     }
 
-    /**
-     * Adopts [source]'s wire types for [values], which this message's payload was just filled
-     * with, when they are exactly [source]'s payload (the same objects, in order). Anything else
-     * -- including an unrelated message that happens to be current on this thread -- is ignored.
-     */
-    internal fun adoptWireBodyTypesOf(source: Message?, values: List<Any?>) {
-        val types = source?.wireBodyTypes ?: return
-        val sourcePayload = source.payload
-        val matches = types.size == values.size &&
-            sourcePayload.size == values.size &&
-            payload.size == values.size &&
-            values.indices.all { sourcePayload[it] === values[it] }
-        if (matches) wireBodyTypes = types
+    /** Adopts per-argument [types] already split, under the same alignment rule. */
+    internal fun adoptWireBodyTypes(types: List<String>?) {
+        wireBodyTypes = types?.takeIf { it.size == payload.size }
     }
 
     private fun nextValue(operation: String): Any? {
@@ -559,12 +549,27 @@ actual class MethodCall internal constructor() : Message() {
             ?: throw createError(-1, "MethodCall.send failed: missing method name")
         val path = metadata.path
             ?: throw createError(-1, "MethodCall.send failed: missing object path")
+        // The call as its handler receives it, typed by this message's declared signature as a
+        // bus round-trip would type it -- the same inbound callLocalDispatch builds (#320).
+        val inbound = MethodCall().also {
+            it.metadata = Metadata(
+                interfaceName = interfaceName,
+                memberName = methodName,
+                sender = metadata.sender,
+                destination = metadata.destination,
+                path = path,
+                empty = payload.isEmpty()
+            )
+            it.payload.addAll(payload)
+            it.adoptWireBodySignature(declaredBodySignature.toString())
+        }
         val invoke: () -> Any? = {
             JvmStaticDispatch.invokeOrNull(
                 objectPath = path,
                 interfaceName = interfaceName,
                 methodName = methodName,
                 args = payload,
+                inbound = inbound,
                 destination = metadata.destination
             )
                 ?: throw createError(
@@ -620,10 +625,10 @@ actual class MethodCall internal constructor() : Message() {
                 empty = values.isEmpty()
             ),
             values
-        ).also { reply ->
-            (result as? JvmStaticDispatch.DispatchResult)?.let {
-                reply.adoptWireBodySignature(it.reply.declaredBodySignature.toString())
-            }
+        ).also {
+            it.adoptWireBodySignature(
+                JvmStaticDispatch.replySignatureOf(result, interfaceName, methodName)
+            )
         }
     }
     actual fun createReply(): MethodReply = MethodReply(this).also {

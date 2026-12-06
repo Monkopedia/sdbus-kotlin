@@ -169,15 +169,14 @@ internal object WireServe {
             it.payload.addAll(args)
             it.adoptWireBodySignature(message.signature)
         }
-        val result = JvmCurrentMessageContext.withMessage(inbound) {
-            JvmStaticDispatch.invokeOrNull(
-                objectPath = path,
-                interfaceName = interfaceName,
-                methodName = member,
-                args = args,
-                destination = localUniqueName
-            )
-        }
+        val result = JvmStaticDispatch.invokeOrNull(
+            objectPath = path,
+            interfaceName = interfaceName,
+            methodName = member,
+            args = args,
+            inbound = inbound,
+            destination = localUniqueName
+        )
         return replyFor(message, iface, member, result)
     }
 

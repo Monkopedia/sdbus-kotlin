@@ -1,5 +1,6 @@
 package com.monkopedia.sdbus.internal.jvmdbus
 
+import com.monkopedia.sdbus.Message
 import com.monkopedia.sdbus.MethodReply
 import java.util.concurrent.ConcurrentHashMap
 
@@ -48,11 +49,18 @@ internal object JvmStaticDispatch {
         handlers.remove(MethodKey(destination, objectPath, interfaceName, methodName, argCount))
     }
 
+    /**
+     * Invokes the handler for [args], with [inbound] -- the call as its receiver sees it -- as the
+     * current message for the whole dispatch. Every dispatch path goes through here, so a handler
+     * always finds its own call in [JvmCurrentMessageContext] (for its sender, its wire types,
+     * `currentlyProcessedMessage`), never an unrelated message that was current on the thread.
+     */
     fun invokeOrNull(
         objectPath: String,
         interfaceName: String,
         methodName: String,
         args: List<Any?>,
+        inbound: Message,
         destination: String? = null
     ): Any? = resolveHandler(
         objectPath = objectPath,
@@ -60,7 +68,19 @@ internal object JvmStaticDispatch {
         methodName = methodName,
         argCount = args.size,
         destination = destination
-    )?.invoke(args)
+    )?.let { handler -> JvmCurrentMessageContext.withMessage(inbound) { handler(args) } }
+
+    /**
+     * The body signature of the reply a dispatch [result] stands for: a handler's reply carries
+     * its declared signature; a standard interface method served by the backend itself returns a
+     * bare value whose signature is fixed by the spec (#320).
+     */
+    fun replySignatureOf(result: Any?, interfaceName: String?, methodName: String): String? =
+        when (result) {
+            is DispatchResult -> result.reply.declaredBodySignature.toString()
+            Unit, null -> null
+            else -> WireServe.standardReplySignature(interfaceName, methodName)
+        }
 
     // True if a member of this name is registered for the path/interface at ANY argument count
     // reachable from [destination]. Used to distinguish a wrong-argument-COUNT call (member exists,

@@ -409,7 +409,9 @@ internal class WireDbusObject(
                         empty = args.isEmpty()
                     )
                     it.payload.addAll(args)
-                    it.adoptWireBodyTypesOf(inbound, args)
+                    // The dispatch made this call's own inbound current (invokeOrNull), so its
+                    // wire types describe exactly these args.
+                    it.adoptWireBodyTypes(inbound?.wireBodyTypes)
                 }
                 JvmCurrentMessageContext.withMessage(call) {
                     callback(call)

@@ -472,15 +472,14 @@ internal class WireDbusProxy(
             it.adoptWireBodySignature(message.declaredBodySignature.toString())
         }
         val result = runCatching {
-            JvmCurrentMessageContext.withMessage(inbound) {
-                JvmStaticDispatch.invokeOrNull(
-                    objectPath = path,
-                    interfaceName = interfaceName,
-                    methodName = methodName,
-                    args = message.payload,
-                    destination = dispatchDestination
-                )
-            }
+            JvmStaticDispatch.invokeOrNull(
+                objectPath = path,
+                interfaceName = interfaceName,
+                methodName = methodName,
+                args = message.payload,
+                inbound = inbound,
+                destination = dispatchDestination
+            )
         }.getOrElse {
             throw createError(-1, "callMethod failed: ${it.message}")
         } ?: throw createError(
@@ -498,10 +497,7 @@ internal class WireDbusProxy(
             }
             else -> listOf(result)
         }
-        val replySignature = when (result) {
-            is JvmStaticDispatch.DispatchResult -> result.reply.declaredBodySignature.toString()
-            else -> WireServe.standardReplySignature(interfaceName, methodName)
-        }
+        val replySignature = JvmStaticDispatch.replySignatureOf(result, interfaceName, methodName)
         return methodReplyFrom(
             Message.Metadata(
                 interfaceName = interfaceName,
