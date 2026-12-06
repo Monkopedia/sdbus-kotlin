@@ -410,6 +410,8 @@ allprojects {
     if (name == "compile_test") return@allprojects
     apply(plugin = "org.jlleitschuh.gradle.ktlint")
     configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
+        // Not an Android project: the android_studio style (with .editorconfig's
+        // ktlint_code_style) is kept for its 100-column formatting rules, which the tree follows.
         android.set(true)
         filter {
             exclude("**/test/resources/**/*.kt", "**/compile_test/**/*.kt")

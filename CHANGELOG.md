@@ -21,6 +21,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
     "not inside a handler". Native does not match either: there the same read throws. Read
     `currentlyProcessedMessage` only from inside a handler on both backends.
 
+### Changed — dependencies
+
+- **kotlinx-serialization** `1.11.0` → `1.13.0`.
+- **junixsocket** `2.10.1` → `2.11.1` (the JVM backend's transport; a runtime dependency of
+  `sdbus-kotlin-jvm`).
+- **Codegen and Gradle plugin:** clikt `5.1.0` → `5.2.1`, kotlinpoet `2.3.0` → `2.4.0`, xmlutil
+  `1.0.1` → `1.0.2.1`. clikt 5.2.1 requires `kotlin-stdlib` 2.4.21, so `sdbus-kotlin-codegen` and
+  the plugin now resolve stdlib 2.4.21 at runtime. The library itself is still built with Kotlin
+  2.4.10 and still resolves stdlib 2.4.10; its public API is unchanged.
+
 ### Fixed
 
 - **JVM sender credentials now read every id from `/proc/self/status`.** `credsUid`, `credsGid`
