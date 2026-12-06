@@ -369,6 +369,10 @@ the API docs will see it.
   with correct wire signatures on both backends
   (`src/commonTest/.../EmptyCollectionWireTest.kt`, `UnsignedRoundTripTest.kt`,
   and the dbusmock type matrix).
+- **`Message.peekType()` on a received message** reports the wire signature at every argument
+  position on both backends, so an empty collection peeks as `as` / `a{sv}`, not a bare `a` /
+  `a{}` (#320). A locally built JVM message has no wire signature and still infers from the
+  value (`ReceivedMessagePeekTypeTest.kt`).
 
 ## JVM limitations at a glance
 

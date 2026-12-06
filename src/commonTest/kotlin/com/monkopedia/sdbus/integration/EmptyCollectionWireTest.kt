@@ -44,7 +44,7 @@ import kotlinx.serialization.Serializable
  *  - empty collections delivered as signal bodies, asserting the observed wire signature.
  *
  * Each case runs through `createBusConnection` over the real session bus, so both the native
- * (sd-bus) and JVM (pure-Java dbus) backends are exercised by their respective test targets.
+ * (sd-bus) and JVM (owned wire) backends are exercised by their respective test targets.
  */
 class EmptyCollectionWireTest {
 
@@ -394,13 +394,12 @@ class EmptyCollectionWireTest {
             // malformed send signature would either fail emit or drop the connection, so
             // reaching this assertion already proves the declared signature reached the wire.
             assertEmpty(withTimeout(2_000) { decoded.await() })
-            if (EmptyCollectionWireSupport.preservesWireSignatureForEmptyCollections) {
-                assertEquals(
-                    expectedSignature,
-                    withTimeout(2_000) { observedSignature.await() },
-                    "wire signature of empty signal body"
-                )
-            }
+            // Both backends peek the wire signature, not one inferred from the empty value (#320).
+            assertEquals(
+                expectedSignature,
+                withTimeout(2_000) { observedSignature.await() },
+                "wire signature of empty signal body"
+            )
         } finally {
             signalRegistration.release()
             registration.release()

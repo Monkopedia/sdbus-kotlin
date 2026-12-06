@@ -55,9 +55,36 @@ actual sealed class Message {
     // collection (an empty Map<String, Variant> has no entry to infer "a{sv}" from, so
     // inference yields the malformed "a{}", which makes the bus drop the connection).
     internal val declaredBodySignature: StringBuilder = StringBuilder()
+
+    // Complete type of each top-level body argument as the SIGNATURE header field gave it, for a
+    // message received from the bus (or handed over by same-process dispatch with a declared
+    // signature). Index i describes payload[i]; null on a locally built message, which has no wire
+    // signature and falls back to value inference. Only the decoded value is kept otherwise, and an
+    // empty collection holds no element to infer its element type from (#320).
+    internal var wireBodyTypes: List<String>? = null
+        private set
     private var readIndex: Int = 0
     private var openVariantFrame: Pair<Int, String>? = null
-    private val enteredVariantValues: ArrayDeque<Any?> = ArrayDeque()
+    private val enteredVariantValues: ArrayDeque<EnteredVariant> = ArrayDeque()
+
+    // An entered variant and whether its single value has been read, so peekType can report the
+    // end of the variant after the read, as sd-bus does.
+    private class EnteredVariant(val payload: JvmVariantPayload, var consumed: Boolean = false)
+
+    /**
+     * Records [signature] (a received message's SIGNATURE header) as the per-argument wire types
+     * of the payload already added. A signature that does not describe the payload one type per
+     * value is ignored, so peekType keeps inferring rather than reporting a misaligned type.
+     */
+    internal fun adoptWireBodySignature(signature: String?) {
+        val types = signature?.let(::splitTopLevelTypes).orEmpty()
+        wireBodyTypes = types.takeIf { it.size == payload.size }
+    }
+
+    /** Adopts per-argument [types] already split, under the same alignment rule. */
+    internal fun adoptWireBodyTypes(types: List<String>?) {
+        wireBodyTypes = types?.takeIf { it.size == payload.size }
+    }
 
     private fun nextValue(operation: String): Any? {
         if (readIndex >= payload.size) {
@@ -68,7 +95,10 @@ actual sealed class Message {
     internal fun nextRawValue(operation: String): Any? = nextValue(operation)
     internal fun nextDeserializedValue(operation: String): Any? =
         if (enteredVariantValues.isNotEmpty()) {
-            enteredVariantValues.first()
+            enteredVariantValues.first().let {
+                it.consumed = true
+                it.payload.value
+            }
         } else {
             nextRawValue(operation)
         }
@@ -76,7 +106,7 @@ actual sealed class Message {
     // Non-consuming view of the values nextDeserializedValue would produce, used to decide
     // between the structured (struct/grouped) and legacy value paths before reading anything.
     internal fun peekDeserializableValues(): List<Any?> = if (enteredVariantValues.isNotEmpty()) {
-        listOf(enteredVariantValues.first())
+        listOf(enteredVariantValues.first().payload.value)
     } else {
         payload.subList(readIndex, payload.size).toList()
     }
@@ -144,6 +174,7 @@ actual sealed class Message {
             ?: throw createError(-1, "Message.closeVariant failed: missing variant payload")
         payload.subList(startIndex, payload.size).clear()
         payload.add(JvmVariantPayload(signature, value))
+        wireBodyTypes = wireBodyTypes?.take(startIndex)
         openVariantFrame = null
     }
     internal actual fun openStruct(signature: String): Unit = Unit
@@ -153,10 +184,15 @@ actual sealed class Message {
     internal actual fun enterDictEntry(signature: String): Unit = Unit
     internal actual fun exitDictEntry(): Unit = Unit
     internal actual fun enterVariant(signature: String): Unit = run {
-        val value = nextValue("Message.enterVariant")
-        val variant = value as? JvmVariantPayload
-            ?: throw createError(-1, "Message.enterVariant failed: unsupported payload type")
-        enteredVariantValues.addFirst(variant.value)
+        val variant = when (val value = nextValue("Message.enterVariant")) {
+            is JvmVariantPayload -> value
+            // A serialized or received variant sits in the payload as a high-level Variant; its
+            // own message holds the signature-carrying payload.
+            is Variant -> createPlainMessage().also(value::serializeTo).payload.singleOrNull()
+                as? JvmVariantPayload
+            else -> null
+        } ?: throw createError(-1, "Message.enterVariant failed: unsupported payload type")
+        enteredVariantValues.addFirst(EnteredVariant(variant))
     }
     internal actual fun exitVariant(): Unit = run {
         if (enteredVariantValues.isEmpty()) {
@@ -179,10 +215,24 @@ actual sealed class Message {
         get() = metadata.path?.let(::ObjectPath)
     actual val destination: BusName?
         get() = metadata.destination?.let(::BusName)
+
+    // Mirrors sd_bus_message_peek_type: the type code plus, for a container, its contents --
+    // the element type for `a`, the field types without parentheses for a struct (`r`), the
+    // contained type for `v`. On a received message the wire signature is authoritative (#320);
+    // only a locally built message, which has none, infers it from the value.
     actual fun peekType(): PeekedType {
-        val next = payload.getOrNull(readIndex) ?: return PeekedType(null, null)
-        val signature = inferSignature(next) ?: return PeekedType(null, null)
-        return PeekedType(signature.first(), signature.drop(1).ifEmpty { null })
+        // Inside an entered variant the cursor addresses the variant's value, whose type is the
+        // signature the variant carries, as native reports after sd_bus_message_enter_container.
+        enteredVariantValues.firstOrNull()?.let { entered ->
+            if (entered.consumed) return PeekedType(null, null)
+            return peekedTypeOf(entered.payload.signature, entered.payload.value)
+        }
+        if (readIndex >= payload.size) return PeekedType(null, null)
+        val next = payload[readIndex]
+        val signature = wireBodyTypes?.getOrNull(readIndex)
+            ?: inferSignature(next)
+            ?: return PeekedType(null, null)
+        return peekedTypeOf(signature, next)
     }
 
     // Native's isValid is `msg != null`, true for every message the library hands out. A JVM
@@ -204,6 +254,21 @@ actual sealed class Message {
         if (readIndex >= payload.size) return
         val end = if (complete) payload.size else readIndex + 1
         val values = payload.subList(readIndex, end).toList()
+        val types = wireBodyTypes
+        val destinationTypes = destination.wireBodyTypes
+            ?: emptyList<String>().takeIf { destination.payload.isEmpty() }
+        // The copy keeps the wire types, as sd_bus_message_copy keeps the signature, when both
+        // sides have them for every value; otherwise the destination falls back to inference.
+        destination.wireBodyTypes =
+            if (types != null &&
+                types.size >= end &&
+                destinationTypes != null &&
+                destinationTypes.size == destination.payload.size
+            ) {
+                destinationTypes + types.subList(readIndex, end)
+            } else {
+                null
+            }
         readIndex = end
         destination.payload.addAll(values)
     }
@@ -214,10 +279,13 @@ actual sealed class Message {
             enteredVariantValues.clear()
         } else if (enteredVariantValues.isEmpty()) {
             readIndex = 0
+        } else {
+            enteredVariantValues.first().consumed = false
         }
         // Inside an entered variant the cursor always addresses that variant's single value, so
-        // rewinding the currently open container has nothing to move -- and must not disturb the
-        // outer cursor or pop the container, which is what sd_bus_message_rewind(m, false) does.
+        // rewinding the currently open container only makes that value unread again -- it must
+        // not disturb the outer cursor or pop the container, which is what
+        // sd_bus_message_rewind(m, false) does.
     }
     actual val credsPid: Int
         get() = requireJvmCredential(metadata.credsPid, "Message.credsPid")
@@ -243,11 +311,63 @@ actual sealed class Message {
 
 internal fun inferJvmPayloadSignature(value: Any?): String? = inferSignature(value)
 
+/**
+ * The [PeekedType] for a value whose complete type is [signature], shaped like
+ * sd_bus_message_peek_type's answer. A variant's contained type is not part of the enclosing
+ * signature (it is `v` on the wire), so it is read from the variant value itself.
+ */
+private fun peekedTypeOf(signature: String, value: Any?): PeekedType = when (signature.first()) {
+    'a' -> PeekedType('a', signature.substring(1).ifEmpty { null })
+    '(' -> PeekedType('r', signature.substring(1, signature.length - 1))
+    '{' -> PeekedType('e', signature.substring(1, signature.length - 1))
+    'v' -> PeekedType('v', variantContents(value))
+    else -> PeekedType(signature.first(), null)
+}
+
+/** Splits a signature into its top-level complete types (e.g. "sa{sv}(is)" -> [s, a{sv}, (is)]). */
+internal fun splitTopLevelTypes(signature: String): List<String> {
+    fun parseOne(index: Int): Int {
+        if (index >= signature.length) return index
+        return when (signature[index]) {
+            'a' -> parseOne(index + 1)
+            '(' -> {
+                var i = index + 1
+                while (i < signature.length && signature[i] != ')') i = parseOne(i)
+                (i + 1).coerceAtMost(signature.length)
+            }
+            '{' -> {
+                var i = index + 1
+                while (i < signature.length && signature[i] != '}') i = parseOne(i)
+                (i + 1).coerceAtMost(signature.length)
+            }
+            else -> index + 1
+        }
+    }
+    val types = mutableListOf<String>()
+    var index = 0
+    while (index < signature.length) {
+        val next = parseOne(index)
+        if (next <= index) break
+        types += signature.substring(index, next)
+        index = next
+    }
+    return types
+}
+
+/** The type a variant value holds, or null if it is not a variant or holds nothing. */
+private fun variantContents(value: Any?): String? = when (value) {
+    is Message.JvmVariantPayload -> value.signature
+    is Variant -> value.peekValueType()
+    else -> null
+}
+
+// The complete D-Bus type of a value, worked out from the value alone. A variant is `v` here as
+// on the wire, so a dict of variants infers as `a{sv}`; its contained type is variantContents.
 private fun inferSignature(value: Any?): String? = when (value) {
     null -> null
-    is Message.JvmVariantPayload -> "v${value.signature}"
+    is Message.JvmVariantPayload -> "v"
     is Message.JvmStructPayload -> value.signature
-    is Variant -> value.peekValueType()?.let { "v$it" }
+    is Variant -> "v"
     is Boolean -> "b"
     is Byte, is UByte -> "y"
     is Short -> "n"
@@ -429,12 +549,27 @@ actual class MethodCall internal constructor() : Message() {
             ?: throw createError(-1, "MethodCall.send failed: missing method name")
         val path = metadata.path
             ?: throw createError(-1, "MethodCall.send failed: missing object path")
+        // The call as its handler receives it, typed by this message's declared signature as a
+        // bus round-trip would type it -- the same inbound callLocalDispatch builds (#320).
+        val inbound = MethodCall().also {
+            it.metadata = Metadata(
+                interfaceName = interfaceName,
+                memberName = methodName,
+                sender = metadata.sender,
+                destination = metadata.destination,
+                path = path,
+                empty = payload.isEmpty()
+            )
+            it.payload.addAll(payload)
+            it.adoptWireBodySignature(declaredBodySignature.toString())
+        }
         val invoke: () -> Any? = {
             JvmStaticDispatch.invokeOrNull(
                 objectPath = path,
                 interfaceName = interfaceName,
                 methodName = methodName,
                 args = payload,
+                inbound = inbound,
                 destination = metadata.destination
             )
                 ?: throw createError(
@@ -490,7 +625,11 @@ actual class MethodCall internal constructor() : Message() {
                 empty = values.isEmpty()
             ),
             values
-        )
+        ).also {
+            it.adoptWireBodySignature(
+                JvmStaticDispatch.replySignatureOf(result, interfaceName, methodName)
+            )
+        }
     }
     actual fun createReply(): MethodReply = MethodReply(this).also {
         it.metadata = Metadata(empty = true)

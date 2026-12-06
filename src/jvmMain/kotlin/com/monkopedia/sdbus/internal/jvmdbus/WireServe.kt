@@ -167,16 +167,16 @@ internal object WireServe {
                 empty = args.isEmpty()
             )
             it.payload.addAll(args)
+            it.adoptWireBodySignature(message.signature)
         }
-        val result = JvmCurrentMessageContext.withMessage(inbound) {
-            JvmStaticDispatch.invokeOrNull(
-                objectPath = path,
-                interfaceName = interfaceName,
-                methodName = member,
-                args = args,
-                destination = localUniqueName
-            )
-        }
+        val result = JvmStaticDispatch.invokeOrNull(
+            objectPath = path,
+            interfaceName = interfaceName,
+            methodName = member,
+            args = args,
+            inbound = inbound,
+            destination = localUniqueName
+        )
         return replyFor(message, iface, member, result)
     }
 
@@ -186,17 +186,15 @@ internal object WireServe {
         member: String,
         result: Any?
     ): WireMessage = when {
-        iface == PROPERTIES_INTERFACE && member == "Get" ->
-            methodReturn(message, "v", listOf(toWireBodyValue(result)))
-
-        iface == PROPERTIES_INTERFACE && member == "GetAll" ->
-            methodReturn(message, "a{sv}", listOf(toWireBodyValue(result)))
-
         iface == PROPERTIES_INTERFACE && member == "Set" ->
             methodReturn(message, null, emptyList())
 
-        iface == OBJECT_MANAGER_INTERFACE && member == "GetManagedObjects" ->
-            methodReturn(message, "a{oa{sa{sv}}}", listOf(toWireBodyValue(result)))
+        standardReplySignature(iface, member) != null ->
+            methodReturn(
+                message,
+                standardReplySignature(iface, member),
+                listOf(toWireBodyValue(result))
+            )
 
         result is JvmStaticDispatch.DispatchResult -> {
             result.reply.error?.let { throw it }
@@ -206,6 +204,17 @@ internal object WireServe {
 
         // A hasNoReply method (or any void result): reply with an empty body.
         else -> methodReturn(message, null, emptyList())
+    }
+
+    /**
+     * Reply signature of a standard interface method the backend serves itself, whose handler
+     * returns a bare value rather than a reply carrying a declared signature; null otherwise.
+     */
+    fun standardReplySignature(iface: String?, member: String): String? = when {
+        iface == PROPERTIES_INTERFACE && member == "Get" -> "v"
+        iface == PROPERTIES_INTERFACE && member == "GetAll" -> "a{sv}"
+        iface == OBJECT_MANAGER_INTERFACE && member == "GetManagedObjects" -> "a{oa{sa{sv}}}"
+        else -> null
     }
 
     private fun classifyMissing(

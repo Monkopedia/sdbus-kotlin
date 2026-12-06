@@ -1,5 +1,6 @@
 package com.monkopedia.sdbus.internal.jvmdbus
 
+import com.monkopedia.sdbus.createPlainMessage
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -36,6 +37,7 @@ class JvmStaticDispatchTest {
                                 "org.race.I",
                                 "M",
                                 listOf(1),
+                                createPlainMessage(),
                                 "dest"
                             )
                             JvmStaticDispatch.unregister(path, "org.race.I", "M", 1, "dest")
@@ -71,7 +73,8 @@ class JvmStaticDispatchTest {
                 objectPath = "/org/example/dispatch",
                 interfaceName = "org.example.Dispatch",
                 methodName = "Join",
-                args = listOf("left", "right")
+                args = listOf("left", "right"),
+                inbound = createPlainMessage()
             )
 
             assertEquals("left:right", result)
@@ -105,7 +108,8 @@ class JvmStaticDispatchTest {
             objectPath = "/org/example/dispatch/remove",
             interfaceName = "org.example.Dispatch",
             methodName = "Noop",
-            args = emptyList()
+            args = emptyList(),
+            inbound = createPlainMessage()
         )
 
         assertNull(result)

@@ -1,6 +1,7 @@
 package com.monkopedia.sdbus.unit
 
 import com.monkopedia.sdbus.ObjectPath
+import com.monkopedia.sdbus.PeekedType
 import com.monkopedia.sdbus.SdbusException
 import com.monkopedia.sdbus.Signature
 import com.monkopedia.sdbus.UnixFd
@@ -243,6 +244,59 @@ class MessageCommonTest {
         assertEquals("{is}", peeked.contents)
     }
 
+    // #320: peekType reports the argument under the read cursor, not only the first one.
+    @Test
+    fun aMessage_PeeksEachArgumentAfterPartialReads() {
+        val msg = createPlainMessage()
+        msg.serialize(1)
+        msg.serialize("x")
+        msg.serialize(listOf("a"))
+        msg.serialize(mapOf("k" to Variant(1)))
+        msg.seal()
+
+        assertPeek('i', null, msg.peekType())
+        msg.deserialize<Int>()
+        assertPeek('s', null, msg.peekType())
+        msg.deserialize<String>()
+        assertPeek('a', "s", msg.peekType())
+        msg.deserialize<List<String>>()
+        assertPeek('a', "{sv}", msg.peekType())
+        msg.deserialize<Map<String, Variant>>()
+        assertPeek(null, null, msg.peekType())
+    }
+
+    // sd-bus reports a struct as `r` with its field types, without the parentheses.
+    @Test
+    fun aMessage_PeeksAStructAsNativeDoes() {
+        val msg = createPlainMessage()
+        msg.serialize(PeekStruct(1, "one"))
+        msg.seal()
+
+        assertPeek('r', "is", msg.peekType())
+    }
+
+    // A variant reports its contained type; inside it, peekType reports that type itself, then
+    // the end of the variant once its value has been read.
+    @Test
+    fun aMessage_PeeksInsideAVariant() {
+        val msg = createPlainMessage()
+        msg.serialize(Variant(emptyMap<String, Variant>()))
+        msg.serialize(5)
+        msg.seal()
+
+        assertPeek('v', "a{sv}", msg.peekType())
+        msg.enterVariant("a{sv}")
+        assertPeek('a', "{sv}", msg.peekType())
+        assertEquals(emptyMap(), msg.deserialize<Map<String, Variant>>())
+        assertPeek(null, null, msg.peekType())
+        msg.exitVariant()
+        assertPeek('i', null, msg.peekType())
+    }
+
+    private fun assertPeek(type: Char?, contents: String?, peeked: PeekedType) {
+        assertEquals(type to contents, peeked.type to peeked.contents, "peeked $peeked")
+    }
+
     @Test
     fun aMessage_ThrowsWhenVariantIsReadAsWrongType() {
         val msg = createPlainMessage()
@@ -257,6 +311,9 @@ class MessageCommonTest {
             // Expected mismatch.
         }
     }
+
+    @Serializable
+    data class PeekStruct(val i: Int, val s: String)
 
     @Serializable
     data class InnerComplexType(
