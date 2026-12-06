@@ -29,6 +29,7 @@ import com.monkopedia.sdbus.UnixFd
 import com.monkopedia.sdbus.Variant
 import com.monkopedia.sdbus.callMethod
 import com.monkopedia.sdbus.callMethodAsync
+import com.monkopedia.sdbus.createPlainMessage
 import com.monkopedia.sdbus.getProperty
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -188,6 +189,45 @@ class DbusmockTypeMatrixTest {
             echo("EchoV", Variant(SimpleStruct(5, "five"))).get<SimpleStruct>()
         )
     }
+
+    // A reply built by a foreign peer from empty collections can only be peeked correctly from
+    // the wire signature: the decoded values have no element to infer a type from (#320).
+    @Test
+    fun replyOfEmptyCollections_peeksTheWireSignatureAtEveryPosition() =
+        withDbusmockPeer("MatrixPeek") {
+            addMethod(
+                "MakeEmpties",
+                "",
+                "asa{sv}(sas)vaa{sv}i",
+                "import dbus; ret = (dbus.Array([], signature='s'), " +
+                    "dbus.Dictionary({}, signature='sv'), " +
+                    "dbus.Struct(('x', dbus.Array([], signature='s')), signature='sas'), " +
+                    "dbus.Dictionary({}, signature='sv', variant_level=1), " +
+                    "dbus.Array([], signature='a{sv}'), 7)"
+            )
+            val reply = proxy.callMethod(proxy.createMethodCall(iface, MethodName("MakeEmpties")))
+            // Typed reads are internal to the library, so step over each argument with the public
+            // copyTo, which consumes one complete value from the read cursor.
+            val seen = mutableListOf<String>()
+            while (seen.size < 10) {
+                val peeked = reply.peekType()
+                seen += "${peeked.type}:${peeked.contents}"
+                if (peeked.type == null) break
+                reply.copyTo(createPlainMessage(), false)
+            }
+            assertEquals(
+                listOf(
+                    "a:s",
+                    "a:{sv}",
+                    "r:sas",
+                    "v:a{sv}",
+                    "a:a{sv}",
+                    "i:null",
+                    "null:null"
+                ),
+                seen
+            )
+        }
 
     // --- Arrays ----------------------------------------------------------------------------
 

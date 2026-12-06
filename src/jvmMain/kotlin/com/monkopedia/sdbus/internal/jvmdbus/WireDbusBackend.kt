@@ -25,6 +25,7 @@ import com.monkopedia.sdbus.createError
 import com.monkopedia.sdbus.createPlainMessage
 import com.monkopedia.sdbus.methodReplyFrom
 import com.monkopedia.sdbus.signalFromMetadata
+import com.monkopedia.sdbus.splitTopLevelTypes
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -466,6 +467,9 @@ internal class WireDbusProxy(
                 empty = message.payload.isEmpty()
             )
             it.payload.addAll(message.payload)
+            // Same-process dispatch never puts a SIGNATURE on the wire; the caller's declared
+            // signature is the one it would have carried (#320).
+            it.adoptWireBodySignature(message.declaredBodySignature.toString())
         }
         val result = runCatching {
             JvmCurrentMessageContext.withMessage(inbound) {
@@ -494,6 +498,10 @@ internal class WireDbusProxy(
             }
             else -> listOf(result)
         }
+        val replySignature = when (result) {
+            is JvmStaticDispatch.DispatchResult -> result.reply.declaredBodySignature.toString()
+            else -> WireServe.standardReplySignature(interfaceName, methodName)
+        }
         return methodReplyFrom(
             Message.Metadata(
                 interfaceName = interfaceName,
@@ -504,7 +512,7 @@ internal class WireDbusProxy(
                 empty = values.isEmpty()
             ),
             values
-        )
+        ).also { it.adoptWireBodySignature(replySignature) }
     }
 
     // A valid, empty reply for a fire-and-forget (dontExpectReply) call, which never surfaces a
@@ -582,7 +590,7 @@ internal class WireDbusProxy(
                 empty = reply.body.isEmpty()
             ),
             fromWireReplyValues(reply.body, reply.signature)
-        )
+        ).also { it.adoptWireBodySignature(reply.signature) }
     }
 
     override fun callMethodAsync(
@@ -768,6 +776,7 @@ private fun installSignalMatch(
             ).withLocalSenderCredentials(wireMessage.sender)
         )
         signal.payload.addAll(fromWireReplyValues(wireMessage.body, wireMessage.signature))
+        signal.adoptWireBodySignature(wireMessage.signature)
         JvmCurrentMessageContext.withMessage(signal) { callback(signal) }
     }
     val removed = AtomicBoolean(false)
@@ -1030,36 +1039,6 @@ private fun dictEntryTypes(signature: String?): Pair<String?, String?> {
     }
     val parts = splitTopLevelTypes(signature.substring(2, signature.length - 1))
     return parts.getOrNull(0) to parts.getOrNull(1)
-}
-
-/** Splits a signature into its top-level complete types (e.g. "sa{sv}(is)" -> [s, a{sv}, (is)]). */
-private fun splitTopLevelTypes(signature: String): List<String> {
-    fun parseOne(index: Int): Int {
-        if (index >= signature.length) return index
-        return when (signature[index]) {
-            'a' -> parseOne(index + 1)
-            '(' -> {
-                var i = index + 1
-                while (i < signature.length && signature[i] != ')') i = parseOne(i)
-                (i + 1).coerceAtMost(signature.length)
-            }
-            '{' -> {
-                var i = index + 1
-                while (i < signature.length && signature[i] != '}') i = parseOne(i)
-                (i + 1).coerceAtMost(signature.length)
-            }
-            else -> index + 1
-        }
-    }
-    val types = mutableListOf<String>()
-    var index = 0
-    while (index < signature.length) {
-        val next = parseOne(index)
-        if (next <= index) break
-        types += signature.substring(index, next)
-        index = next
-    }
-    return types
 }
 
 /**

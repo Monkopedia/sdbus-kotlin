@@ -33,6 +33,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Fixed
 
+- **JVM `Message.peekType()` reports the wire signature on a received message.** It used to infer
+  the type from the decoded value, so an empty collection peeked as a bare `a` / `a{}` where
+  native reports `as` / `a{sv}`. Received signals, method calls and replies (including
+  same-process calls, which use the sender's declared signature) now answer from the body's
+  SIGNATURE at every argument position; a locally built message still infers. To match sd-bus,
+  a struct now peeks as `r` with its field types (`r`/`is`, was `(`/`is)`) on JVM, and peeking
+  inside an entered variant reports the contained type, then the end once it is read. (#320)
 - **JVM sender credentials now read every id from `/proc/self/status`.** `credsUid`, `credsGid`
   and `credsSupplementaryGids` came from the JDK-internal `com.sun.security.auth.module.UnixSystem`
   while the effective ids came from `/proc/self/status`; all of them now come from the `Uid:`,

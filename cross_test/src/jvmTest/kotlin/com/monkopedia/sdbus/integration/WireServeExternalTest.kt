@@ -25,9 +25,11 @@ import com.monkopedia.sdbus.MethodName
 import com.monkopedia.sdbus.ObjectPath
 import com.monkopedia.sdbus.PropertyName
 import com.monkopedia.sdbus.ServiceName
+import com.monkopedia.sdbus.Variant
 import com.monkopedia.sdbus.addVTable
 import com.monkopedia.sdbus.createBusConnection
 import com.monkopedia.sdbus.createObject
+import com.monkopedia.sdbus.createPlainMessage
 import com.monkopedia.sdbus.method
 import com.monkopedia.sdbus.prop
 import java.util.concurrent.TimeUnit
@@ -95,6 +97,18 @@ class WireServeExternalTest {
                 outputParamNames = listOf("joined")
                 asyncCall { a: String, b: String -> a + b }
             }
+            // Reports what the handler peeks on the call it received over the wire (#320).
+            method(MethodName("Peek")) {
+                outputParamNames = listOf("peeked")
+                call { _: List<String>, _: Map<String, Variant> ->
+                    val message = obj.currentlyProcessedMessage
+                    message.rewind(false)
+                    val first = message.peekType().let { "${it.type}:${it.contents}" }
+                    message.copyTo(createPlainMessage(), false)
+                    val second = message.peekType().let { "${it.type}:${it.contents}" }
+                    "$first,$second"
+                }
+            }
             prop(PropertyName("Prefix")) {
                 withGetter { prefix }
                 withSetter<String> { prefix = it }
@@ -145,6 +159,21 @@ class WireServeExternalTest {
             )
             assertEquals(0, concatCode, "busctl call Concat failed: $concatOut")
             assertTrue("foobar" in concatOut, "Concat reply missing expected value: $concatOut")
+
+            // 2b. A call carrying empty collections: the handler peeks the wire signature, which
+            // the decoded (empty) values cannot reveal.
+            val (peekCode, peekOut) = busctl(
+                "call",
+                service.value,
+                path.value,
+                iface.value,
+                "Peek",
+                "asa{sv}",
+                "0",
+                "0"
+            )
+            assertEquals(0, peekCode, "busctl call Peek failed: $peekOut")
+            assertTrue("a:s,a:{sv}" in peekOut, "Peek saw the wrong signature: $peekOut")
 
             // 3. Properties.Get -> initial "Hello".
             val (getCode, getOut) = busctl(

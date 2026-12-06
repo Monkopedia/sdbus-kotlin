@@ -19,6 +19,7 @@ import com.monkopedia.sdbus.VTableItem
 import com.monkopedia.sdbus.Variant
 import com.monkopedia.sdbus.createError
 import com.monkopedia.sdbus.signalFromMetadata
+import com.monkopedia.sdbus.splitTopLevelTypes
 import java.util.concurrent.atomic.AtomicLong
 
 private const val OBJECT_MANAGER_INTERFACE_NAME = "org.freedesktop.DBus.ObjectManager"
@@ -408,6 +409,7 @@ internal class WireDbusObject(
                         empty = args.isEmpty()
                     )
                     it.payload.addAll(args)
+                    it.adoptWireBodyTypesOf(inbound, args)
                 }
                 JvmCurrentMessageContext.withMessage(call) {
                     callback(call)
@@ -700,42 +702,6 @@ internal object LocalJvmServiceRegistry {
 }
 
 // --- signature helpers (outgoing signal body) ------------------------------------------------
-
-// Splits a D-Bus signature into its top-level single complete types
-// (e.g. "sa{sv}(is)" -> ["s", "a{sv}", "(is)"]).
-private fun splitTopLevelTypes(signature: String): List<String> {
-    fun parseOne(index: Int): Int {
-        if (index >= signature.length) return index
-        return when (signature[index]) {
-            'a' -> parseOne(index + 1)
-            '(' -> {
-                var i = index + 1
-                while (i < signature.length && signature[i] != ')') {
-                    i = parseOne(i)
-                }
-                (i + 1).coerceAtMost(signature.length)
-            }
-            '{' -> {
-                var i = index + 1
-                while (i < signature.length && signature[i] != '}') {
-                    i = parseOne(i)
-                }
-                (i + 1).coerceAtMost(signature.length)
-            }
-            else -> index + 1
-        }
-    }
-
-    val types = mutableListOf<String>()
-    var index = 0
-    while (index < signature.length) {
-        val next = parseOne(index)
-        if (next <= index) break
-        types += signature.substring(index, next)
-        index = next
-    }
-    return types
-}
 
 // Counts the number of top-level D-Bus types in a signature (e.g. "sa{sv}" -> 2).
 private fun countTopLevelTypes(signature: String?): Int =
