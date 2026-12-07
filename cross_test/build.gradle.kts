@@ -38,6 +38,8 @@ kotlin {
                 // by literal coordinate so it stays out of the shared version catalog.
                 implementation("com.github.hypfvieh:dbus-java-core:5.2.0")
                 runtimeOnly("com.github.hypfvieh:dbus-java-transport-junixsocket:5.2.0")
+                // Native-peer helpers shared with the other interop suite (#243).
+                implementation(project(":interop_test_support"))
                 // junixsocket on the test runtime classpath: the JVM fd cross-tests reflect onto
                 // its native primitives (see DbusmockFdSupport.jvm.kt).
                 implementation(libs.junixsocket.core)

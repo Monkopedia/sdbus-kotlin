@@ -21,6 +21,8 @@ an owned junixsocket connection (since 0.5.0 — no dbus-java, no native code).
 - `cross_test/`: cross-runtime interop suites (a client on one backend against a peer on the other,
   plus `python3-dbusmock` peers).
 - `stress_test/`: long-running interop stress suites.
+- `interop_test_support/`: test-only helpers shared by the `cross_test` and `stress_test` JVM
+  interop suites (native-peer spawning and assertions); not published.
 - `samples/bluez-scan/`, `samples/demo-service/`: example consumer projects.
 
 ## Build, Test, and Development Commands
