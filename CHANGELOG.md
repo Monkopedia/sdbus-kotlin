@@ -63,6 +63,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   thread, as `Duration.ZERO` calls already did, rather than on a `sdbus-jvm-*-timeout` daemon
   thread, so thread identity, ThreadLocals and the context class loader seen by the handler are
   the caller's.
+- **JVM handlers reached through `MethodCall.send()` see their call, with its sender.** A
+  same-process `send()` dispatched with no current message, so the handler's
+  `currentlyProcessedMessage` was a placeholder rather than the call it was serving (fixed with
+  #320); and that call had no sender, so `currentlyProcessedMessage.sender` was `null`, where proxy
+  `callMethod` and native (on both paths) report the caller's unique name. `send()` now stamps the
+  creating connection's unique name, the same way proxy `callMethod` does, with or without a
+  deadline. (#324)
 
 ## [1.1.1] - 2026-12-03
 
