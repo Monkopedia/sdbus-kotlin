@@ -540,6 +540,35 @@ actual class MethodCall internal constructor() : Message() {
     internal var sentReply: MethodReply? = null
     private val replySent = CountDownLatch(1)
 
+    // Unique name of the connection whose proxy created this call. Over the bus the daemon stamps
+    // it as the sender the handler sees; the same-process send() dispatch has no daemon, so it
+    // stamps this instead, as callLocalDispatch does for proxy callMethod (#324).
+    internal var callerUniqueName: String? = null
+
+    /**
+     * The call as a same-process handler receives it: [sender] stamped as the bus would stamp it,
+     * and typed by this message's declared signature as a bus round-trip would type it (#320).
+     * Shared by MethodCall.send and WireDbusProxy.callLocalDispatch.
+     */
+    internal fun sameProcessInbound(
+        interfaceName: String,
+        methodName: String,
+        path: String,
+        sender: String?,
+        destination: String?
+    ): MethodCall = MethodCall().also {
+        it.metadata = Metadata(
+            interfaceName = interfaceName,
+            memberName = methodName,
+            sender = sender,
+            destination = destination,
+            path = path,
+            empty = payload.isEmpty()
+        )
+        it.payload.addAll(payload)
+        it.adoptWireBodySignature(declaredBodySignature.toString())
+    }
+
     actual fun send(timeout: Duration): MethodReply = send(timeout.inWholeMicroseconds.toULong())
 
     internal fun send(timeout: ULong): MethodReply {
@@ -549,20 +578,15 @@ actual class MethodCall internal constructor() : Message() {
             ?: throw createError(-1, "MethodCall.send failed: missing method name")
         val path = metadata.path
             ?: throw createError(-1, "MethodCall.send failed: missing object path")
-        // The call as its handler receives it, typed by this message's declared signature as a
-        // bus round-trip would type it -- the same inbound callLocalDispatch builds (#320).
-        val inbound = MethodCall().also {
-            it.metadata = Metadata(
-                interfaceName = interfaceName,
-                memberName = methodName,
-                sender = metadata.sender,
-                destination = metadata.destination,
-                path = path,
-                empty = payload.isEmpty()
-            )
-            it.payload.addAll(payload)
-            it.adoptWireBodySignature(declaredBodySignature.toString())
-        }
+        // The caller as the bus would stamp it: the creating connection's unique name (#324).
+        val caller = callerUniqueName ?: metadata.sender
+        val inbound = sameProcessInbound(
+            interfaceName = interfaceName,
+            methodName = methodName,
+            path = path,
+            sender = caller,
+            destination = metadata.destination
+        )
         val invoke: () -> Any? = {
             JvmStaticDispatch.invokeOrNull(
                 objectPath = path,
@@ -621,7 +645,7 @@ actual class MethodCall internal constructor() : Message() {
                 memberName = methodName,
                 sender = metadata.destination,
                 path = path,
-                destination = metadata.sender,
+                destination = caller,
                 empty = values.isEmpty()
             ),
             values

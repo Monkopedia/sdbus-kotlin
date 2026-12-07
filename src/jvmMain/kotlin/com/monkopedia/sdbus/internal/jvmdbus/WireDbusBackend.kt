@@ -288,6 +288,9 @@ internal class WireDbusProxy(
             path = objectPath.value,
             empty = true
         )
+        // What send() stamps as the sender its same-process handler sees (#324). A connection's
+        // unique name never changes, so reading it once here is exact.
+        it.callerUniqueName = connection?.takeUnless { c -> c.isReleased() }?.uniqueName()?.value
     }
 
     override fun callMethod(message: MethodCall): MethodReply = callMethod(message, 0uL)
@@ -456,21 +459,13 @@ internal class WireDbusProxy(
         path: String,
         dispatchDestination: String
     ): MethodReply {
-        val inboundSender = connection?.uniqueName()?.value
-        val inbound = MethodCall().also {
-            it.metadata = Message.Metadata(
-                interfaceName = interfaceName,
-                memberName = methodName,
-                sender = inboundSender,
-                destination = destination.value,
-                path = path,
-                empty = message.payload.isEmpty()
-            )
-            it.payload.addAll(message.payload)
-            // Same-process dispatch never puts a SIGNATURE on the wire; the caller's declared
-            // signature is the one it would have carried (#320).
-            it.adoptWireBodySignature(message.declaredBodySignature.toString())
-        }
+        val inbound = message.sameProcessInbound(
+            interfaceName = interfaceName,
+            methodName = methodName,
+            path = path,
+            sender = connection?.uniqueName()?.value,
+            destination = destination.value
+        )
         val result = runCatching {
             JvmStaticDispatch.invokeOrNull(
                 objectPath = path,
