@@ -8,12 +8,15 @@ import com.monkopedia.sdbus.callMethod
 import com.monkopedia.sdbus.callMethodAsync
 import com.monkopedia.sdbus.createDirectBusConnection
 import com.monkopedia.sdbus.createProxy
+import com.monkopedia.sdbus.interop.assertNativePeerPassed
+import com.monkopedia.sdbus.interop.drainedPeerOutput
+import com.monkopedia.sdbus.interop.installNullSafeSaslCollatorWorkaround
+import com.monkopedia.sdbus.interop.nativePeerFilter
+import com.monkopedia.sdbus.interop.nativeTestBinaryPath
+import com.monkopedia.sdbus.interop.retryCall
+import com.monkopedia.sdbus.interop.waitForSocket
 import java.io.ByteArrayOutputStream
-import java.lang.reflect.Field
 import java.nio.file.Files
-import java.nio.file.Path
-import java.text.CollationKey
-import java.text.Collator
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -22,8 +25,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.TimeoutCancellationException
@@ -581,92 +582,6 @@ class CrossRuntimeInteropStressTest {
 
     private fun timeoutSeconds(): Long = (timeoutMillis() / 1_000L).coerceAtLeast(5L)
 
-    /**
-     * Waits for the output pump to finish draining and returns everything the peer printed.
-     *
-     * An incomplete drain must report itself: [assertNativePeerPassed] reads this text, so a
-     * truncated snapshot would otherwise surface as "never ran <case>", pointing at a rename that
-     * did not happen. The peer has already exited and spawns no children, so the pipe is at EOF and
-     * this returns in microseconds.
-     */
-    private fun drainedPeerOutput(pump: Thread, sink: ByteArrayOutputStream): String {
-        pump.join(PUMP_DRAIN_MILLIS)
-        assertFalse(
-            pump.isAlive,
-            "Native peer output was still draining after ${PUMP_DRAIN_MILLIS}ms, so the capture " +
-                "below is incomplete and cannot be asserted on:\n" + sink.toString(Charsets.UTF_8)
-        )
-        return sink.toString(Charsets.UTF_8)
-    }
-
-    /**
-     * The `--ktest_gradle_filter` that selects the single `NativeInteropPeerTest` case a spawned
-     * peer should run. Built from the same [peerTest] string [assertNativePeerPassed] looks for in
-     * the peer's output, so the filter and the assertion cannot drift apart.
-     */
-    private fun nativePeerFilter(peerTest: String) =
-        "--ktest_gradle_filter=*NativeInteropPeerTest.$peerTest*"
-
-    /**
-     * Fails this case unless the spawned native peer actually ran [peerTest] and reported it as
-     * passing. Three things have to hold, and the exit code on its own establishes none of them:
-     *
-     * - **It reported no failed test.** The `##teamcity[testFailed …]` line carries the native-side
-     *   assertion message, which says far more than "exit code 1".
-     * - **It ran [peerTest] at all.** A `--ktest_gradle_filter` that matches nothing runs zero tests
-     *   and exits 0, so a rename on the native side would quietly empty this case out while leaving
-     *   it green — the same trap #219 found in the ARM job's `--gtest_filter`.
-     * - **It exited 0.** Only meaningful because the peers are no longer spawned with
-     *   `--ktest_no_exit_code`: that flag suppressed the runner's failure exit status, so every
-     *   `assertEquals(0, exitValue())` here was a tautology and every assertion the peer made was
-     *   discarded (#183).
-     */
-    private fun assertNativePeerPassed(
-        peer: Process,
-        nativeLog: String,
-        peerTest: String,
-        details: String = ""
-    ) {
-        val context = buildString {
-            if (details.isNotEmpty()) appendLine(details)
-            append("Output:\n").append(nativeLog)
-        }
-        val failedMarker = "##teamcity[testFailed name='$peerTest'"
-        val reportedFailure = nativeLog.lineSequence().firstOrNull { failedMarker in it }
-        assertNull(
-            reportedFailure,
-            "Native peer reported '$peerTest' as failed: $reportedFailure\n$context"
-        )
-        assertTrue(
-            nativeLog.contains("##teamcity[testFinished name='$peerTest'"),
-            "Native peer never ran '$peerTest', so this case measured nothing — the filter " +
-                "${nativePeerFilter(peerTest)} matched no test. Was it renamed in " +
-                "NativeInteropPeerTest?\n$context"
-        )
-        assertEquals(0, peer.exitValue(), "Native peer '$peerTest' exited non-zero.\n$context")
-    }
-
-    private fun nativeTestBinaryPath(): Path {
-        val configured = System.getProperty("kdbus.nativeTestBinary")?.let(Path::of)
-        val cwd = Path.of(System.getProperty("user.dir"))
-        val candidates = buildList {
-            if (configured != null) add(configured)
-            add(cwd.resolve("build/bin/linuxX64/debugTest/test.kexe"))
-            add(cwd.resolve("../build/bin/linuxX64/debugTest/test.kexe").normalize())
-            add(cwd.resolve("../../build/bin/linuxX64/debugTest/test.kexe").normalize())
-        }
-        return candidates.firstOrNull { Files.isExecutable(it) } ?: candidates.first()
-    }
-
-    private fun waitForSocket(path: Path, timeoutMillis: Long): Boolean {
-        val start = System.currentTimeMillis()
-        while (System.currentTimeMillis() - start < timeoutMillis) {
-            if (Files.exists(path)) return true
-            Thread.sleep(25)
-        }
-        return false
-    }
-
     private fun <T> callSkippingUnknownObjectErrors(timeoutMillis: Long, call: () -> T): Result<T> {
         val start = System.currentTimeMillis()
         var lastUnknownObject: Throwable? = null
@@ -690,65 +605,6 @@ class CrossRuntimeInteropStressTest {
     private fun isUnknownObjectFailure(failure: Throwable?): Boolean {
         val message = failure?.message ?: return false
         return message.contains("Unknown object", ignoreCase = true)
-    }
-
-    private fun <T> retryCall(timeoutMillis: Long, call: () -> T): T {
-        val start = System.currentTimeMillis()
-        var lastError: Throwable? = null
-        while (System.currentTimeMillis() - start < timeoutMillis) {
-            val result = runCatching(call)
-            if (result.isSuccess) return result.getOrThrow()
-            lastError = result.exceptionOrNull()
-            Thread.sleep(50)
-        }
-        throw AssertionError("Timed out waiting for native peer call to succeed", lastError)
-    }
-
-    private fun installNullSafeSaslCollatorWorkaround(): () -> Unit {
-        // Temporary reflection workaround for dbus-java SASL null handling with sd-bus peers.
-        // Upstream tracker: https://github.com/hypfvieh/dbus-java/issues/294
-        val saslClass = Class.forName("org.freedesktop.dbus.connections.SASL")
-        val field = saslClass.getDeclaredField("COL").apply { isAccessible = true }
-        val original = field.get(null) as Collator
-        val nullSafe = object : Collator() {
-            override fun compare(source: String?, target: String?): Int {
-                if (source == null || target == null) return 0
-                return original.compare(source, target)
-            }
-
-            override fun getCollationKey(source: String?): CollationKey? =
-                source?.let(original::getCollationKey)
-
-            override fun hashCode(): Int = original.hashCode()
-        }
-        setStaticField(field, nullSafe)
-        return { setStaticField(field, original) }
-    }
-
-    private fun setStaticField(field: Field, value: Any) {
-        runCatching {
-            field.set(null, value)
-        }.onSuccess {
-            return
-        }
-
-        val unsafeClass = Class.forName("sun.misc.Unsafe")
-        val unsafeField = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
-        val unsafe = unsafeField.get(null)
-        val base = unsafeClass
-            .getMethod("staticFieldBase", Field::class.java)
-            .invoke(unsafe, field)
-        val offset = unsafeClass
-            .getMethod("staticFieldOffset", Field::class.java)
-            .invoke(unsafe, field) as Long
-        unsafeClass
-            .getMethod(
-                "putObjectVolatile",
-                Any::class.java,
-                Long::class.javaPrimitiveType,
-                Any::class.java
-            )
-            .invoke(unsafe, base, offset, value)
     }
 
     @DBusInterfaceName(PHASE3_INTERFACE)
@@ -786,13 +642,6 @@ class CrossRuntimeInteropStressTest {
         private const val PHASE3_INTERFACE = "org.monkopedia.sdbus.phase3"
         private const val PHASE3_OBJECT_PATH = "/org/monkopedia/sdbus/phase3/Object"
         private const val INCREMENT_METHOD = "Increment"
-
-        /**
-         * How long to wait for the output-pump thread after the peer exits. Its capture is what
-         * [assertNativePeerPassed] reads, so a snapshot taken while the pipe is still draining could
-         * report "never ran" for a peer that ran fine.
-         */
-        private const val PUMP_DRAIN_MILLIS = 5_000L
 
         /** Cases whose id matched the case filter, and the subset that then actually ran. */
         private val casesMatchingFilter = mutableListOf<String>()
