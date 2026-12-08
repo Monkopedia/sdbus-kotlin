@@ -291,6 +291,11 @@ internal class WireDbusProxy(
         // What send() stamps as the sender its same-process handler sees (#324). A connection's
         // unique name never changes, so reading it once here is exact.
         it.callerUniqueName = connection?.takeUnless { c -> c.isReleased() }?.uniqueName()?.value
+        // send(Duration.ZERO) means "use the connection default" (#184). Capture the connection,
+        // not this proxy, and read the default at send time -- the same order callMethod(message)
+        // resolves it in.
+        val owningConnection = connection
+        it.connectionDefaultTimeoutMicros = { owningConnection?.defaultTimeoutMicros() ?: 0uL }
     }
 
     override fun callMethod(message: MethodCall): MethodReply = callMethod(message, 0uL)

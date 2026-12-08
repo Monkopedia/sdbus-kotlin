@@ -70,6 +70,22 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   `callMethod` and native (on both paths) report the caller's unique name. `send()` now stamps the
   creating connection's unique name, the same way proxy `callMethod` does, with or without a
   deadline. (#324)
+- **JVM `MethodCall.send(Duration.ZERO)` now uses the connection default, as documented.** The
+  JVM `send()` path never consulted its connection, so `Duration.ZERO` meant "no deadline" there
+  while native (and JVM `Proxy.callMethod(message)`) applied `Connection.methodCallTimeout`. A
+  call made by `Proxy.createMethodCall` now reads its connection's `methodCallTimeout` at send
+  time. Nothing changes for code that never sets `methodCallTimeout`: its JVM value is still
+  `Duration.ZERO`, which still means no deadline. (#184)
+
+### Documentation
+
+- **What an unset `Connection.methodCallTimeout` means is now documented per backend.** The KDoc
+  claimed the connection default applied to every call on the connection; it applies only to calls
+  that ask for it with a `Duration.ZERO` per-call timeout, and the high-level invoker defaults to
+  `Duration.INFINITE`. Left unset, native reports sd-bus's default (`$SYSTEMD_BUS_TIMEOUT`, else
+  25 s), while JVM reports `0s` and bounds a call relying on it at 30 s over the bus and not at
+  all for an object served in the same process. These defaults are documented, not changed; set
+  `methodCallTimeout` explicitly for the same bound on both backends. (#184)
 
 ## [1.1.1] - 2026-12-03
 

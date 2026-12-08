@@ -85,10 +85,27 @@ interface Connection : Resource {
     val currentlyProcessedMessage: Message
 
     /**
-     * General method call timeout
+     * The connection's default method call timeout.
      *
-     * General method call timeout is used for all method calls upon this connection.
-     * Method call-specific timeout overrides this general setting.
+     * It applies only to calls that ask for it with a per-call timeout of [Duration.ZERO], the
+     * "use the connection default" sentinel: the raw-message overloads [Proxy.callMethod] /
+     * [Proxy.callMethodAsync] taking just a [MethodCall], [MethodCall.send] with
+     * [Duration.ZERO], and an invoker block that sets `timeout = Duration.ZERO`. It is **not**
+     * applied to every call on this connection: [MethodInvoker.timeout] defaults to
+     * [Duration.INFINITE] (no per-call timeout), so `callMethod { … }` with no `timeout =` line
+     * is unaffected by this property. Any other explicit per-call timeout overrides it.
+     *
+     * When it has never been set, the backends differ:
+     * - **Native** reads back sd-bus's own default: the value of `$SYSTEMD_BUS_TIMEOUT` if that
+     *   is set in the environment, otherwise 25 seconds. That value is what a call relying on the
+     *   connection default is bounded by.
+     * - **JVM** reads back [Duration.ZERO], meaning no connection default is stored, and does
+     *   not read `$SYSTEMD_BUS_TIMEOUT`. A call relying on the connection default then gets the
+     *   path's own fallback: a call that goes over the bus waits at most 30 seconds for its
+     *   reply, while a call to an object exported by another connection in the same JVM is
+     *   dispatched in-process with no deadline.
+     *
+     * Setting a positive value gives both backends the same bound for those calls.
      *
      * @throws [com.monkopedia.sdbus.SdbusException] in case of failure
      */

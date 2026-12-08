@@ -92,12 +92,20 @@ timeout-shaped `com.monkopedia.sdbus.Error` — never a hang.
 
 The **connection-level default** (`Connection.methodCallTimeout`) is selected by a per-call
 timeout of `Duration.ZERO` — the sentinel the raw-message overloads (`Proxy.callMethod(message)`,
-`Proxy.callMethodAsync(message)`) send. On native it maps to
-`sd_bus_set/get_method_call_timeout` (sd_bus resolves a 0 per-call timeout through the
-connection default inside `sd_bus_call`); the JVM call paths consult the stored value the same
-way (issue #80). Any other explicit per-call timeout wins over the connection default; if the
-connection default is never set either, each backend's own default reply timeout applies
-(sd-bus's 25 s default / the JVM wire backend's own default reply timeout).
+`Proxy.callMethodAsync(message)`) send, and the one `MethodCall.send(Duration.ZERO)` carries. On
+native it maps to `sd_bus_set/get_method_call_timeout` (sd_bus resolves a 0 per-call timeout
+through the connection default inside `sd_bus_call`); the JVM call paths consult the stored value
+the same way (issue #80; `MethodCall.send` since issue #184). Any other explicit per-call timeout
+wins over the connection default. If the connection default is never set, the backends differ
+(issue #184):
+
+| unset `methodCallTimeout` | native | JVM |
+| --- | --- | --- |
+| value read back | `$SYSTEMD_BUS_TIMEOUT`, else 25 s | `0s` (nothing stored; env not read) |
+| call relying on it, peer in another process | same as above | 30 s (wire reply timeout) |
+| call relying on it, object served in the same process | same as above (goes over the bus) | no deadline (in-process dispatch) |
+
+Set `methodCallTimeout` explicitly to get the same bound on both backends.
 
 Note that the high-level invoker block defaults `timeout` to `Duration.INFINITE` — *no* per-call
 timeout, **not** the connection default — so `callMethod { call(…) }` with no `timeout =` line
@@ -110,7 +118,8 @@ default from an invoker block (issue #179).
   `FailurePathParityTest.explicitZeroPerCallTimeout_selectsConnectionDefault` (both backends, both
   the blocking and the async path: a `Duration.ZERO` per-call timeout succeeds under a generous
   connection default and expires under a short one, so it is neither an immediate timeout nor
-  "no timeout").
+  "no timeout"), and `FailurePathParityTest.rawMessageSendWithZeroTimeout_selectsConnectionDefault`
+  (the same two phases through `MethodCall.send(Duration.ZERO)`).
 
 One honest caveat, visible in the tests:
 

@@ -11,6 +11,7 @@ import com.monkopedia.sdbus.callMethodAsync
 import com.monkopedia.sdbus.createBusConnection
 import com.monkopedia.sdbus.createObject
 import com.monkopedia.sdbus.createProxy
+import com.monkopedia.sdbus.deserialize
 import com.monkopedia.sdbus.method
 import kotlin.random.Random
 import kotlin.test.Test
@@ -250,6 +251,62 @@ class FailurePathParityTest {
 
             // Let the timed-out handler invocations flush their late replies while the loops
             // are still alive.
+            delay(serverDelayMs + 400)
+        } finally {
+            withTimeout(5_000) {
+                proxyConnection.stopEventLoop()
+                serverConnection.stopEventLoop()
+            }
+            registration.release()
+            proxy.release()
+            obj.release()
+            proxyConnection.release()
+            serverConnection.release()
+        }
+    }
+
+    // #184: MethodCall.send documents "[Duration.ZERO] uses the connection default". Native gets
+    // that from sd_bus_call, where 0 is sd-bus's own sentinel; the JVM send() path never consulted
+    // its connection, so ZERO reached the dispatch as "no timeout". Same two-phase shape as
+    // explicitZeroPerCallTimeout_selectsConnectionDefault, one level down: the raw-message send().
+    // The default is changed AFTER the call is created in phase 2, pinning that it is read at send
+    // time as callMethod(message) reads it.
+    @Test
+    fun rawMessageSendWithZeroTimeout_selectsConnectionDefault() = runBlocking {
+        val ids = uniqueFixtureIds("zeroSend")
+        val serverConnection = createBusConnection(ids.service)
+        val proxyConnection = createBusConnection()
+        val obj = createObject(serverConnection, ids.path)
+        val serverDelayMs = 600L
+        val registration = obj.addVTable(ids.iface) {
+            method(MethodName("Slow")) {
+                asyncCall { value: Int ->
+                    delay(serverDelayMs)
+                    value
+                }
+            }
+        }
+        serverConnection.startEventLoop()
+        val proxy = createProxy(proxyConnection, ids.service, ids.path)
+
+        try {
+            // Phase 1: a generous connection default lets the ZERO send run to completion. A ZERO
+            // taken literally would fail here immediately.
+            proxyConnection.methodCallTimeout = 5_000.milliseconds
+            val generous = proxy.createMethodCall(ids.iface, MethodName("Slow"))
+            generous.append(1)
+            val reply = generous.send(Duration.ZERO)
+            assertEquals(1, reply.deserialize<Int>())
+
+            // Phase 2: a connection default shorter than the handler's delay must expire the
+            // same ZERO send. A ZERO meaning "no timeout" returns 2 after ~600 ms instead.
+            val stingy = proxy.createMethodCall(ids.iface, MethodName("Slow"))
+            stingy.append(2)
+            proxyConnection.methodCallTimeout = 100.milliseconds
+            val thrown = assertFailsWith<SdbusException> { stingy.send(Duration.ZERO) }
+            assertIsTimeout(thrown)
+
+            // Let the timed-out handler flush its late reply while the loops are still alive.
             delay(serverDelayMs + 400)
         } finally {
             withTimeout(5_000) {
