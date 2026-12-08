@@ -38,6 +38,9 @@ expect class MethodCall : Message {
      * Sends this call and waits for the reply.
      *
      * @param timeout Call timeout; [Duration.ZERO] uses the connection default
+     *   ([Connection.methodCallTimeout] of the connection whose proxy created this call, read at
+     *   send time — see there for what an unset default means on each backend);
+     *   [Duration.INFINITE] waits for as long as the peer takes
      * @return The reply message
      * @throws [com.monkopedia.sdbus.SdbusException] in case of failure
      */

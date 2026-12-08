@@ -545,6 +545,13 @@ actual class MethodCall internal constructor() : Message() {
     // stamps this instead, as callLocalDispatch does for proxy callMethod (#324).
     internal var callerUniqueName: String? = null
 
+    // Duration.ZERO is the API's "use the connection default" sentinel (MethodCall.send's KDoc),
+    // the same one Proxy.callMethod(message) resolves. A call built by Proxy.createMethodCall reads
+    // its connection's current methodCallTimeout through this hook at send time, so a default set
+    // after the call was created still applies; a call with no connection keeps 0 = no deadline.
+    // #184.
+    internal var connectionDefaultTimeoutMicros: () -> ULong = { 0uL }
+
     /**
      * The call as a same-process handler receives it: [sender] stamped as the bus would stamp it,
      * and typed by this message's declared signature as a bus round-trip would type it (#320).
@@ -572,6 +579,7 @@ actual class MethodCall internal constructor() : Message() {
     actual fun send(timeout: Duration): MethodReply = send(timeout.inWholeMicroseconds.toULong())
 
     internal fun send(timeout: ULong): MethodReply {
+        val effectiveTimeout = if (timeout == 0uL) connectionDefaultTimeoutMicros() else timeout
         val interfaceName = metadata.interfaceName
             ?: throw createError(-1, "MethodCall.send failed: missing interface name")
         val methodName = metadata.memberName
@@ -603,7 +611,7 @@ actual class MethodCall internal constructor() : Message() {
         }
         // No deadline → run inline; a thread per call only pays off when a finite timeout must be
         // enforced. #233.
-        val result = if (timeout == 0uL || isUnboundedTimeout(timeout)) {
+        val result = if (effectiveTimeout == 0uL || isUnboundedTimeout(effectiveTimeout)) {
             invoke()
         } else {
             val value = AtomicReference<Any?>()
@@ -619,7 +627,8 @@ actual class MethodCall internal constructor() : Message() {
                     .onFailure { failure.set(it) }
                 done.countDown()
             }
-            val timeoutMillis = ((timeout + 999uL) / 1000uL).toLong().coerceAtLeast(1L)
+            val timeoutMillis =
+                ((effectiveTimeout + 999uL) / 1000uL).toLong().coerceAtLeast(1L)
             if (!done.await(timeoutMillis, TimeUnit.MILLISECONDS)) {
                 throw createError(-1, "Method call timed out")
             }
