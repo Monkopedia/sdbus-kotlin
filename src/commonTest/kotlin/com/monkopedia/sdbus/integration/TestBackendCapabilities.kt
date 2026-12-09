@@ -29,8 +29,13 @@ internal expect val backendDeliversDirectedSignalsUnicast: Boolean
  * The same annotation on a *member* is served by both backends, so only the interface-level case
  * needs a lever. Measured by [VtableFlagIntrospectionTest].
  *
- * Provenance: #193 -- PENDING (open): the JVM backend reads no vtable `Flags`, so its `false` is
- * the gap #193 tracks, not an accepted limitation.
+ * Both backends are `true` as of #193: the JVM wire backend now carries the interface's
+ * deprecated bit from [com.monkopedia.sdbus.InterfaceFlagsVTableItem] into its served
+ * introspection, as a direct child of `<interface>`, which is where sd-bus writes it. The
+ * annotation is advisory metadata with no behavioural half on either backend, so serving it states
+ * no contract the backend could fail to keep. The flag is retained as a regression lever.
+ *
+ * Provenance: #193 -- FIXED; retained deliberately as a regression lever.
  */
 internal expect val backendServesInterfaceLevelDeprecated: Boolean
 
@@ -41,7 +46,18 @@ internal expect val backendServesInterfaceLevelDeprecated: Boolean
  *
  * Measured by [VtableFlagIntrospectionTest].
  *
- * Provenance: #193 -- PENDING (open), same gap as [backendServesInterfaceLevelDeprecated].
+ * **The JVM `false` is a recorded, intentional divergence (#193), not a pending gap.** Unlike
+ * interface-level `Deprecated`, this annotation has a behavioural half: it is a promise to clients
+ * about what `PropertiesChanged` will carry. Native keeps that promise at emission time
+ * (`sd_bus_emit_properties_changed_strv` -- see [backendHonoursEmitsChangedSignalOnEmit]), but the
+ * JVM emitter, `WireDbusObject.emitPropertiesChangedSignal`, never reads
+ * [com.monkopedia.sdbus.PropertyVTableItem.flags]. Serving the annotation there would make a JVM
+ * adaptor advertise `EmitsChangedSignal="false"` and then broadcast the value anyway -- stating a
+ * contract its own emitter breaks, which is worse than advertising nothing. It may only flip
+ * together with [backendHonoursEmitsChangedSignalOnEmit].
+ *
+ * Provenance: #193 -- intentional divergence, decided (option 3: serve interface-level
+ * `Deprecated`, freeze `EmitsChangedSignal` on JVM).
  */
 internal expect val backendServesEmitsChangedSignal: Boolean
 
@@ -52,8 +68,10 @@ internal expect val backendServesEmitsChangedSignal: Boolean
  * Unlike the two above this is not a backend capability but a defect on whichever backend reports
  * `false` -- both did until #197. Measured by [VtableFlagIntrospectionTest].
  *
- * Provenance: native fixed by #197; the JVM `false` is PENDING on #193 (open). Only the advertised
- * introspection is missing there -- the JVM backend does honour no-reply behaviourally.
+ * Provenance: native fixed by #197; the JVM `false` is PENDING and currently UNTRACKED -- #193
+ * explicitly scoped `Method.NoReply` out when it narrowed to `Deprecated`/`EmitsChangedSignal`, and
+ * no follow-up issue exists yet. Only the advertised introspection is missing there -- the JVM
+ * backend does honour no-reply behaviourally.
  */
 internal expect val backendServesMethodNoReply: Boolean
 
@@ -63,18 +81,23 @@ internal expect val backendServesMethodNoReply: Boolean
  * payload -- skipping properties that announce no change, putting `invalidates` properties in the
  * name-only array, and rejecting an explicitly named property that announces neither.
  *
- * **This flag records an OPEN DECISION on #193, not an accepted limitation.** Unlike the
- * `backendServes*` flags above -- introspection metadata, where each backend's answer is simply
- * what it is -- this is the signal payload a client consumes, and the two backends give different
- * answers to the same question. Which one is right has not been decided: matching native would
- * silently stop broadcasts for `const`/`false` properties and make an ordinary assignment through
- * the `Object.notifying` delegate throw, on a released artifact, so PR #231 priced that change and
- * did not merge it. #193 stays open until the owner rules.
+ * **This flag records an INTENTIONAL DIVERGENCE, decided on #193.** Unlike the `backendServes*`
+ * flags above -- introspection metadata, where each backend's answer is simply what it is -- this
+ * is the signal payload a client consumes, and the two backends give different answers to the same
+ * question. Native honours the flags at emission via `sd_bus_emit_properties_changed_strv`; the JVM
+ * emitter, `WireDbusObject.emitPropertiesChangedSignal`, never reads
+ * [com.monkopedia.sdbus.PropertyVTableItem.flags] and emits every named property with its value.
  *
- * So do not read `false` as "fine on JVM" or `true` as "settled in native's favour". Whoever
- * closes #193 flips an `actual` or deletes the flag; until then [PropertiesChangedFlagParityTest]
- * pins both sides so neither can move unobserved.
+ * The JVM behaviour is kept deliberately: matching native would silently stop broadcasts for
+ * `const`/`false` properties and make an ordinary assignment through the `Object.notifying`
+ * delegate throw (`-EDOM` on the explicit-name path), on a released 1.x artifact -- a break
+ * `apiCheck` cannot see, because no signature moves. PR #231 priced that change and was not merged.
+ * Because the JVM emitter does not honour the flags, the JVM backend also does not advertise them
+ * (see [backendServesEmitsChangedSignal]); the two may only change together.
  *
- * Provenance: #193 -- PENDING (open decision; PR #231 priced one answer and was not merged).
+ * [PropertiesChangedFlagParityTest] pins both sides so neither can move unobserved.
+ *
+ * Provenance: #193 -- intentional divergence, decided (option 3; PR #231 priced the alternative
+ * and was not merged).
  */
 internal expect val backendHonoursEmitsChangedSignalOnEmit: Boolean

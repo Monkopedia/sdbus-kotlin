@@ -21,6 +21,7 @@
 package com.monkopedia.sdbus.internal.jvmdbus
 
 import com.monkopedia.sdbus.ActionResource
+import com.monkopedia.sdbus.InterfaceFlagsVTableItem
 import com.monkopedia.sdbus.Message
 import com.monkopedia.sdbus.MethodCall
 import com.monkopedia.sdbus.MethodVTableItem
@@ -286,6 +287,11 @@ internal object WireServe {
 
     private fun StringBuilder.appendInterface(name: String, meta: WireServeRegistry.InterfaceMeta) {
         append("  <interface name=\"").append(name).append("\">\n")
+        // Interface-level Deprecated is served exactly as sd-bus writes it for
+        // SD_BUS_VTABLE_DEPRECATED on the vtable start item: a direct child of <interface>. Only
+        // this interface-level flag is carried -- EmitsChangedSignal stays deliberately unserved
+        // because WireDbusObject's PropertiesChanged emitter does not honour it (#193).
+        if (meta.deprecated) append("    ").append(DEPRECATED_ANNOTATION.trimStart())
         meta.methods.values.sortedBy { it.name }.forEach { method ->
             append("    <method name=\"").append(method.name).append("\">\n")
             splitTypes(method.inputSignature).forEachIndexed { i, type ->
@@ -451,7 +457,9 @@ internal object WireServeRegistry {
         val methods: Map<String, MethodMeta>,
         val properties: Map<String, PropertyMeta>,
         val signals: Map<String, SignalMeta>,
-        val objectManager: Boolean = false
+        val objectManager: Boolean = false,
+        /** Whether the interface itself was marked deprecated via `interfaceFlags` (#193). */
+        val deprecated: Boolean = false
     )
 
     private data class ObjectKey(val destination: String, val path: String)
@@ -543,6 +551,7 @@ internal object WireServeRegistry {
         val methods = mutableMapOf<String, MethodMeta>()
         val properties = mutableMapOf<String, PropertyMeta>()
         val signals = mutableMapOf<String, SignalMeta>()
+        var interfaceDeprecated = false
         vtable.forEach { item ->
             when (item) {
                 is MethodVTableItem -> methods[item.name.value] = MethodMeta(
@@ -569,9 +578,10 @@ internal object WireServeRegistry {
                     deprecated = item.isDeprecated
                 )
 
-                else -> Unit
+                is InterfaceFlagsVTableItem ->
+                    interfaceDeprecated = interfaceDeprecated || item.isDeprecated
             }
         }
-        return InterfaceMeta(methods, properties, signals)
+        return InterfaceMeta(methods, properties, signals, deprecated = interfaceDeprecated)
     }
 }

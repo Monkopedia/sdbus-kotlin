@@ -4,11 +4,11 @@ package com.monkopedia.sdbus.integration
 // destination header.
 internal actual val backendDeliversDirectedSignalsUnicast: Boolean = true
 
-// #193 (the JVM side is pending). sd-bus writes the interface's SD_BUS_VTABLE_DEPRECATED bit into
-// the introspection it generates.
+// #193 (fixed; both backends serve it). sd-bus writes the interface's SD_BUS_VTABLE_DEPRECATED bit
+// into the introspection it generates.
 internal actual val backendServesInterfaceLevelDeprecated: Boolean = true
 
-// #193 (the JVM side is pending). sd-bus writes const / invalidates / false for the property emit
+// #193 (JVM intentionally diverges). sd-bus writes const / invalidates / false for the property emit
 // bits (the D-Bus default, "true", is deliberately left implicit).
 internal actual val backendServesEmitsChangedSignal: Boolean = true
 
@@ -18,6 +18,6 @@ internal actual val backendServesMethodNoReply: Boolean = true
 
 // sd-bus applies the emit bits in emit_properties_changed_on_interface (bus-objects.c): the
 // names==NULL path skips anything without EMITS_CHANGE and sends nothing when that empties the
-// message, and the explicit-name path assert_returns -EDOM instead of skipping. Refs #193 (OPEN --
-// see the expect declaration; this is sd-bus's contract, not a ruling on which backend is right).
+// message, and the explicit-name path assert_returns -EDOM instead of skipping. #193 (JVM
+// intentionally diverges -- see the expect declaration).
 internal actual val backendHonoursEmitsChangedSignalOnEmit: Boolean = true

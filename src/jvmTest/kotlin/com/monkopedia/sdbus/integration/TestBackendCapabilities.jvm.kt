@@ -4,20 +4,20 @@ package com.monkopedia.sdbus.integration
 // daemon unicast-routes the directed signal and the recipient sees the destination header (#137).
 internal actual val backendDeliversDirectedSignalsUnicast: Boolean = true
 
-// PENDING, #193 (open). WireServe builds the introspection XML from WireServeRegistry, which
-// captures the per-member deprecated bit and no other vtable flag -- so nothing interface-level
-// reaches the XML.
-internal actual val backendServesInterfaceLevelDeprecated: Boolean = false
+// FIXED, #193. WireServeRegistry captures the deprecated bit off InterfaceFlagsVTableItem and
+// WireServe writes it as a direct child of <interface>, where sd-bus writes it.
+internal actual val backendServesInterfaceLevelDeprecated: Boolean = true
 
-// PENDING, #193 (open). Same reason: the wire backend records no property update behavior to
-// advertise.
+// INTENTIONAL DIVERGENCE, #193 (decided). Not served because the JVM emitter does not honour it
+// (backendHonoursEmitsChangedSignalOnEmit is false): advertising it would state a contract the
+// emitter breaks. Flip only together with that flag.
 internal actual val backendServesEmitsChangedSignal: Boolean = false
 
-// PENDING, #193 (open). Same reason: hasNoReply drives the reply-suppression path only, never the
-// introspection XML.
+// PENDING, untracked (scoped out of #193). hasNoReply drives the reply-suppression path only,
+// never the introspection XML.
 internal actual val backendServesMethodNoReply: Boolean = false
 
-// KNOWN JVM/NATIVE DIVERGENCE, #193 -- OPEN, not an accepted limitation (see the expect
-// declaration). WireDbusObject reads no PropertyUpdateBehaviorFlags, so every property is emitted
-// with its current value whichever flags it carries, and nothing is ever rejected.
+// INTENTIONAL DIVERGENCE, #193 (decided; see the expect declaration). WireDbusObject reads no
+// PropertyUpdateBehaviorFlags, so every property is emitted with its current value whichever flags
+// it carries, and nothing is ever rejected. Kept to avoid a silent + loud break on a 1.x artifact.
 internal actual val backendHonoursEmitsChangedSignalOnEmit: Boolean = false

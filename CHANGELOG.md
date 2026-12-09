@@ -76,6 +76,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   call made by `Proxy.createMethodCall` now reads its connection's `methodCallTimeout` at send
   time. Nothing changes for code that never sets `methodCallTimeout`: its JVM value is still
   `Duration.ZERO`, which still means no deadline. (#184)
+- **JVM served introspection now advertises interface-level `org.freedesktop.DBus.Deprecated`,
+  matching native.** An interface marked `interfaceFlags { isDeprecated = true }` (which generated
+  adaptors emit for an interface-level `Deprecated` annotation) used to lose the flag on JVM, so
+  `busctl introspect` and other external introspectors saw it as current there but deprecated on
+  native. JVM-only change to advertised metadata; nothing about dispatch moves.
+  - **`EmitsChangedSignal` stays native-only, deliberately.** Native honours a property's
+    `PropertyUpdateBehaviorFlags` when it emits `PropertiesChanged`; the JVM emitter does not, and
+    matching it would silently drop broadcasts for `const`/`false` properties and make
+    `Object.notifying` assignments throw. Advertising the annotation without honouring it would
+    promise a contract the JVM backend breaks, so the JVM backend does not advertise it.
+    `docs/BACKENDS.md` now records that `PropertiesChanged` emission row as a divergence instead of
+    ✅/✅. (#193)
 
 ### Documentation
 
