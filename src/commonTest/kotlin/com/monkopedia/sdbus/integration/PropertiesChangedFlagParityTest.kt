@@ -44,11 +44,13 @@ import kotlinx.coroutines.withTimeout
  *
  * Nothing in this repo verified either rule before, which is a gap #193 itself raises: its
  * divergence table was derived from reading C rather than from a run. The JVM wire backend reads no
- * flags at all, so it disagrees on every case here -- that divergence is recorded in
- * [backendHonoursEmitsChangedSignalOnEmit] and pinned in both directions rather than asserted away.
+ * property update-behavior flags at all, so it disagrees on every case here -- that divergence is
+ * recorded in [backendHonoursEmitsChangedSignalOnEmit] and pinned in both directions rather than
+ * asserted away.
  *
- * This test records reality and commits to nothing: closing the divergence is a breaking change
- * that PR #231 priced and deliberately did not merge, and #193 remains open. Refs #193.
+ * The JVM side is a recorded, intentional divergence (#193): closing it is a breaking change that
+ * PR #231 priced and deliberately did not merge. This test keeps both sides pinned so neither can
+ * move unobserved.
  */
 class PropertiesChangedFlagParityTest {
 

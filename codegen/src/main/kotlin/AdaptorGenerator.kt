@@ -144,9 +144,10 @@ class AdaptorGenerator(packageOverride: String? = null, honorNamingAnnotations: 
      *
      * Setting a vtable flag is not the same as advertising it. What the running adaptor then serves
      * from `org.freedesktop.DBus.Introspectable.Introspect` is a subset of the source XML:
-     * member-level `Deprecated` is served on both backends, interface-level `Deprecated` and
-     * `EmitsChangedSignal` on the native backend only, and `Method.NoReply` on neither. Tracked in
-     * https://github.com/Monkopedia/sdbus-kotlin/issues/193.
+     * `Deprecated` (member- and interface-level) is served on both backends, while
+     * `EmitsChangedSignal` and `Method.NoReply` are served on the native backend only. The JVM
+     * `EmitsChangedSignal` gap is intentional: its emitter does not honour the flag, so it does not
+     * advertise it either (https://github.com/Monkopedia/sdbus-kotlin/issues/193).
      */
     override fun FunSpec.Builder.buildRegistration(intf: Interface) {
         addModifiers(PUBLIC)
