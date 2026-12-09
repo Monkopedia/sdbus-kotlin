@@ -90,8 +90,20 @@ jobs:
           java-version: 17
 
       # #253: see the note in arm-build-test.yaml for why this replaces setup-java's `cache: gradle`.
+      # #329: pr-smoke never runs on main, so its own cache entries were never refreshed and every
+      # shard refetched the plugin/dependency graph from Maven Central, which answers runner IPs
+      # with HTTP 429 ("Plugin [id: 'org.jetbrains.kotlinx.binary-compatibility-validator'] was
+      # not found"). setup-gradle keys the Gradle home as `<os>|<job id>[hash(workflow name,
+      # matrix)]-<sha>`, and nightly-stress below runs the same command with the same matrix in
+      # the same workflow, on main, daily. Borrowing its job id makes each shard restore the
+      # nightly entry for its own matrix cell. Read-only, so pr-smoke (incl. a smoke dispatch on
+      # main) never writes into nightly-stress's keys; nightly-stress stays the only writer.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
+        env:
+          GRADLE_BUILD_ACTION_CACHE_KEY_JOB: nightly-stress
+        with:
+          cache-read-only: true
 
       - name: Install Native Dependencies
         run: |
