@@ -13,9 +13,9 @@ internal actual val backendServesInterfaceLevelDeprecated: Boolean = true
 // emitter breaks. Flip only together with that flag.
 internal actual val backendServesEmitsChangedSignal: Boolean = false
 
-// PENDING, untracked (scoped out of #193). hasNoReply drives the reply-suppression path only,
-// never the introspection XML.
-internal actual val backendServesMethodNoReply: Boolean = false
+// FIXED, #332. WireServeRegistry captures hasNoReply per method and WireServe writes
+// Method.NoReply inside <method>, after the args and any Deprecated, where sd-bus writes it.
+internal actual val backendServesMethodNoReply: Boolean = true
 
 // INTENTIONAL DIVERGENCE, #193 (decided; see the expect declaration). WireDbusObject reads no
 // PropertyUpdateBehaviorFlags, so every property is emitted with its current value whichever flags

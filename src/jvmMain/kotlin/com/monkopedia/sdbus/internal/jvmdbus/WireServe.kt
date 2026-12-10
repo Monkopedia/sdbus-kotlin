@@ -301,6 +301,10 @@ internal object WireServe {
                 appendArg(type, method.outputNames.getOrNull(i), "out")
             }
             if (method.deprecated) append(DEPRECATED_ANNOTATION)
+            // sd-bus writes Method.NoReply for SD_BUS_VTABLE_METHOD_NO_REPLY after the args and
+            // after Deprecated; match that order. Advisory only: reply suppression is driven by
+            // the vtable item itself, not by this XML (#332).
+            if (method.noReply) append(METHOD_NO_REPLY_ANNOTATION)
             append("    </method>\n")
         }
         meta.signals.values.sortedBy { it.name }.forEach { signal ->
@@ -372,6 +376,9 @@ internal object WireServe {
     private val DEPRECATED_ANNOTATION =
         "      <annotation name=\"org.freedesktop.DBus.Deprecated\" value=\"true\"/>\n"
 
+    private val METHOD_NO_REPLY_ANNOTATION =
+        "      <annotation name=\"org.freedesktop.DBus.Method.NoReply\" value=\"true\"/>\n"
+
     private val STANDARD_INTROSPECTION =
         "  <interface name=\"org.freedesktop.DBus.Peer\">\n" +
             "    <method name=\"Ping\"/>\n" +
@@ -435,7 +442,9 @@ internal object WireServeRegistry {
         val outputSignature: String,
         val inputNames: List<String>,
         val outputNames: List<String>,
-        val deprecated: Boolean
+        val deprecated: Boolean,
+        /** Whether the method was registered with `hasNoReply = true` (#332). */
+        val noReply: Boolean = false
     )
 
     data class PropertyMeta(
@@ -560,7 +569,8 @@ internal object WireServeRegistry {
                     outputSignature = item.outputSignature?.value.orEmpty(),
                     inputNames = item.inputParamNames,
                     outputNames = item.outputParamNames,
-                    deprecated = item.isDeprecated
+                    deprecated = item.isDeprecated,
+                    noReply = item.hasNoReply
                 )
 
                 is PropertyVTableItem -> properties[item.name.value] = PropertyMeta(

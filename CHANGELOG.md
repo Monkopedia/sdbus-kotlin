@@ -88,6 +88,13 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
     promise a contract the JVM backend breaks, so the JVM backend does not advertise it.
     `docs/BACKENDS.md` now records that `PropertiesChanged` emission row as a divergence instead of
     ✅/✅. (#193)
+- **JVM served introspection now advertises `org.freedesktop.DBus.Method.NoReply`, matching
+  native.** A method registered with `hasNoReply = true` (which generated adaptors emit for a
+  `Method.NoReply` annotation) was honoured behaviourally on JVM but not advertised, so
+  `busctl introspect` and other external introspectors saw an ordinary method there and a
+  fire-and-forget one on native. The annotation is written inside `<method>` after the args and any
+  `Deprecated`, where sd-bus writes it. JVM-only change to advertised metadata; reply suppression
+  is unchanged. (#332)
 
 ### Documentation
 

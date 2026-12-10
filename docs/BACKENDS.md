@@ -42,7 +42,7 @@ Every row below is pinned by tests on current `main`, not by intention:
 | Behavior when the bus is unreachable | ✅ throws `Error` | ✅ throws `Error` | JVM fixed in #81; the in-process stub backend is an explicit internal test opt-in only |
 | Event loop (`startEventLoop`/`stopEventLoop`) | no-op (always running) | required for dispatch; `createObject`/`createProxy` auto-start it | Same calling pattern works on both; `startEventLoop` is idempotent (#114), and each native connection gets its own loop thread (#128) |
 | Strict deserialization (signature mismatch rejected) | ✅ | ✅ | Same `System.Error.ENXIO` error |
-| Vtable-flag annotations in **served** `Introspect` XML | ⚠️ partial | ✅ | `Deprecated` (member- and interface-level) served on both — interface-level on JVM since #193. `EmitsChangedSignal` (`const`/`invalidates`/`false`) is **native only, intentionally**: the JVM emitter does not honour it (row above), so advertising it would promise a contract the JVM backend breaks. `org.freedesktop.DBus.Method.NoReply` is native only (bound by #216; the JVM backend honours it behaviourally but does not advertise it). Pinned by `VtableFlagIntrospectionTest` |
+| Vtable-flag annotations in **served** `Introspect` XML | ⚠️ partial | ✅ | `Deprecated` (member- and interface-level) served on both — interface-level on JVM since #193. `EmitsChangedSignal` (`const`/`invalidates`/`false`) is **native only, intentionally**: the JVM emitter does not honour it (row above), so advertising it would promise a contract the JVM backend breaks. `org.freedesktop.DBus.Method.NoReply` served on both — bound on native by #216, on JVM since #332. Pinned by `VtableFlagIntrospectionTest` |
 
 ✅ = identical observable behavior, asserted on both backends.
 
