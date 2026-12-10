@@ -40,8 +40,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libcurl4-openssl-dev libsystemd-dev
 
-      - name: ktlint + binary-compatibility check
-        run: ./gradlew ktlintCheck apiCheck --stacktrace
+      # #201: licenseCheckForKotlin was registered but never invoked by any workflow. It reads only
+      # the source tree now (no compile/test dependencies), so it costs seconds here.
+      - name: ktlint + binary-compatibility + license-header check
+        run: ./gradlew ktlintCheck apiCheck licenseCheckForKotlin --stacktrace
 
       # #254: the docs build is what publishes to github.io (pages.yaml), but it only ran there —
       # after a release — so an unresolved KDoc link had no consumer on the PR that introduced it.

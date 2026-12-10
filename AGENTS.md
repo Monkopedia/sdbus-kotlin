@@ -32,9 +32,12 @@ Java 8 and will fail — set `JAVA_HOME=/usr/lib/jvm/java-17-openjdk` (or java-2
 Needs no D-Bus session bus:
 
 - `./gradlew compileKotlinJvm compileKotlinLinuxX64 compileKotlinLinuxArm64`: compile all targets.
-- `./gradlew ktlintCheck apiCheck`: the static gates CI runs. `apiCheck` is binary-compatibility
-  validator; if you intentionally change public API, regenerate with `./gradlew apiDump` and commit
-  the `api/*.api` diff.
+- `./gradlew ktlintCheck apiCheck licenseCheckForKotlin`: the static gates CI runs. `apiCheck` is
+  binary-compatibility validator; if you intentionally change public API, regenerate with
+  `./gradlew apiDump` and commit the `api/*.api` diff. `licenseCheckForKotlin` requires every `.kt`
+  file outside the generated goldens to carry the LGPL notice in `license-notice.txt`; copy the
+  header from a neighbouring file (new files name only their own author, ported ones keep the
+  sdbus-c++ copyright lines).
 - `./gradlew codegen:fatJar`: build the standalone codegen JAR used in releases.
 - `./gradlew :codegen:regenerateGoldens`: rewrite the checked-in codegen golden fixtures from their
   `test.xml` inputs after an intentional generator change, then review the `git diff` before
@@ -50,9 +53,6 @@ Needs a D-Bus session bus — run under `dbus-run-session`:
   `allTests` adds the other Kotlin Multiplatform modules (`:cross_test`, `:compile_test`,
   `:stress_test`).
 - `dbus-run-session -- ./gradlew build`: full build across modules, tests included.
-- `dbus-run-session -- ./gradlew licenseCheckForKotlin`: validate license headers. It deliberately
-  depends on the compile/link/test tasks, so it pulls the bus-requiring suites in with it.
-  (`licenseCheck` also works, but only by Gradle's abbreviation matching.)
 
 Bare `./gradlew test` with no session bus **fails before running anything**, naming the missing
 `DBUS_SESSION_BUS_ADDRESS` and the `dbus-run-session` command (#225). It used to go green there: with
