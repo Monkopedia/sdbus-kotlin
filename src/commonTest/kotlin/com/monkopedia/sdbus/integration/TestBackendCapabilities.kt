@@ -88,10 +88,12 @@ internal expect val backendServesEmitsChangedSignal: Boolean
  * Unlike the two above this is not a backend capability but a defect on whichever backend reports
  * `false` -- both did until #197. Measured by [VtableFlagIntrospectionTest].
  *
- * Provenance: native fixed by #197; the JVM `false` is PENDING and currently UNTRACKED -- #193
- * explicitly scoped `Method.NoReply` out when it narrowed to `Deprecated`/`EmitsChangedSignal`, and
- * no follow-up issue exists yet. Only the advertised introspection is missing there -- the JVM
- * backend does honour no-reply behaviourally.
+ * Both backends are `true`: native since #197, JVM since #332, which writes the annotation inside
+ * `<method>` after the args and any `Deprecated`, matching sd-bus. Both backends already honoured
+ * no-reply behaviourally, so advertising it states a contract each keeps. The flag is retained as
+ * a regression lever.
+ *
+ * Provenance: native fixed by #197; JVM fixed by #332; retained deliberately as a regression lever.
  */
 internal expect val backendServesMethodNoReply: Boolean
 
