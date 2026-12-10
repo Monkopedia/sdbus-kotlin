@@ -14,7 +14,7 @@ Modules (subprojects of the root build, per `settings.gradle.kts`): root (the li
 
 - **JDK 17+ required** (Gradle 9). The system default is often Java 8 and will fail — use `JAVA_HOME=/usr/lib/jvm/java-17-openjdk` (or java-21). The JVM bytecode target is pinned to 17 so published artifacts are deterministic regardless of build JDK.
 - Compile: `./gradlew compileKotlinJvm compileKotlinLinuxX64 compileKotlinLinuxArm64`
-- Static gates (run in CI's `static-checks` job): `./gradlew ktlintCheck apiCheck`. `apiCheck` is binary-compatibility-validator; if you intentionally change the public API, regenerate with `./gradlew apiDump` and commit the `api/*.api` diff.
+- Static gates (run in CI's `static-checks` job): `./gradlew ktlintCheck apiCheck licenseCheckForKotlin`. The license check wants the LGPL notice (`license-notice.txt`) in every non-generated `.kt` file. `apiCheck` is binary-compatibility-validator; if you intentionally change the public API, regenerate with `./gradlew apiDump` and commit the `api/*.api` diff.
 - Unit/integration tests (`jvmTest`, `linuxX64Test`) need a **D-Bus session bus** — run under `dbus-run-session -- ./gradlew …`.
 - The `samples/bluez-scan` and blue-falcon-sdbus integration suites need a **real BlueZ adapter + BLE peripheral** (hardware); they can't run in CI.
 

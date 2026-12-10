@@ -213,12 +213,6 @@ tasks.withType<KotlinNativeCompile>().configureEach {
     }
 }
 
-tasks.register("crossPlatformTests") {
-    group = "verification"
-    description = "Runs cross-platform shared API tests in the dedicated cross_test module."
-    dependsOn(":cross_test:jvmTest", ":cross_test:linuxX64Test")
-}
-
 tasks.register("crossRuntimeInteropTests") {
     group = "verification"
     description = "Runs JVM/native direct-bus interop tests in the dedicated cross_test module."
@@ -255,12 +249,6 @@ tasks.register("test") {
     group = "verification"
     description = "Runs the library's test suites (needs a D-Bus session bus)."
     dependsOn(requireSessionBus, "allTests")
-}
-
-tasks.register("crossRuntimeStressTests") {
-    group = "verification"
-    description = "Runs opt-in JVM/native stress tests in the dedicated stress_test module."
-    dependsOn(":stress_test:jvmInteropStressTest")
 }
 
 // The GC-cleaner soak suites (Cleaner*SoakTest) are probabilistic by nature (they force GC and poll
@@ -358,26 +346,37 @@ mavenPublishing {
     }
 }
 
+// Every checked-in .kt file in the tree, minus generated code, which is header-less by design: the
+// codegen goldens, compile_test, and the copy of the ExampleInterfaceTest golden in commonTest.
+// Build, Gradle and Kotlin cache directories are excluded so the check reads no other task's
+// outputs: that overlap is why licenseCheckForKotlin used to depend on every compile, link and test
+// task, which made a header check run the whole bus-requiring test suite and kept it out of CI
+// (#201). `.claude/` holds agent worktrees, i.e. whole copies of the tree.
+fun licenseSources() = fileTree(project.projectDir) {
+    include("**/*.kt")
+    exclude("**/test/resources/**/*.kt")
+    exclude("**/compile_test/**/*.kt")
+    exclude("src/commonTest/kotlin/com/example/**")
+    exclude("**/build/**", "**/.gradle/**", "**/.kotlin/**", ".claude/**")
+}
 tasks.register(
     "licenseCheckForKotlin",
     com.hierynomus.gradle.license.tasks.LicenseCheck::class
 ) {
-    source = fileTree(project.projectDir) {
-        include("**/*.kt")
-        exclude("**/test/resources/**/*.kt")
-        exclude("**/compile_test/**/*.kt")
-    }
+    source = licenseSources()
+    // The check matches the LGPL notice only, not license-header.txt's copyright lines. Those carry
+    // the current year, so checking them would fail every file each January; and they differ by
+    // design, since files ported from sdbus-c++ keep the upstream copyright holders while new files
+    // (the JVM backend, for one) name only their own author. With strictCheck off, a file passes
+    // when its header contains this notice.
+    header = rootProject.file("license-notice.txt")
 }
 tasks["license"].dependsOn("licenseCheckForKotlin")
 tasks.register(
     "licenseFormatForKotlin",
     com.hierynomus.gradle.license.tasks.LicenseFormat::class
 ) {
-    source = fileTree(project.projectDir) {
-        include("**/*.kt")
-        exclude("**/test/resources/**/*.kt")
-        exclude("**/compile_test/**/*.kt")
-    }
+    source = licenseSources()
 }
 tasks["licenseFormat"].dependsOn("licenseFormatForKotlin")
 
@@ -390,24 +389,6 @@ license {
     ext["email"] = "monkopedia@gmail.com"
 }
 
-// `tasks.matching { }` is a live, lazily-realized view, so — unlike the eager `tasks.all { }` this
-// replaces — the task container is only walked when licenseCheckForKotlin is actually in the graph
-// instead of on every single invocation.
-tasks.named("licenseCheckForKotlin") {
-    dependsOn(
-        tasks.matching { task ->
-            (task.name.startsWith("ktlint") && task.name.endsWith("Check")) ||
-                (task.name.startsWith("transform") && task.name.endsWith("Metadata")) ||
-                (task.name.startsWith("compile") && task.name.contains("Kotlin")) ||
-                task.name.startsWith("link") ||
-                task.name == "copyLib" ||
-                task.name.endsWith("Test") ||
-                task.name.endsWith("Tests") ||
-                task.name == "processTestResources" ||
-                task.name == "test"
-        }
-    )
-}
 allprojects {
     if (name == "compile_test") return@allprojects
     apply(plugin = "org.jlleitschuh.gradle.ktlint")
