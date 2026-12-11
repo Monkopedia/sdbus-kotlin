@@ -60,7 +60,18 @@ class InterfaceFlagsVTableItem @PublishedApi internal constructor(val flags: Fla
             flags.set(PRIVILEGED, value)
         }
 
-    /** Whether methods on the interface default to not producing a reply. */
+    /**
+     * Has no effect on either backend at interface level. It does not make methods on the
+     * interface skip their reply, and it does not add `org.freedesktop.DBus.Method.NoReply` to
+     * the served introspection.
+     *
+     * Native never forwards this bit to the sd-bus vtable start entry. JVM reads only each
+     * method's own flag for reply suppression and introspection.
+     *
+     * To make a method fire-and-forget, set [MethodVTableItem.hasNoReply] on that method, e.g.
+     * `method(name) { hasNoReply = true; ... }`. Setting it here is kept only for source
+     * compatibility.
+     */
     var hasNoReply: Boolean
         get() = flags.has(METHOD_NO_REPLY)
         set(value) {

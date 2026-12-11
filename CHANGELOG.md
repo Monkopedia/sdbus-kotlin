@@ -105,6 +105,9 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   25 s), while JVM reports `0s` and bounds a call relying on it at 30 s over the bus and not at
   all for an object served in the same process. These defaults are documented, not changed; set
   `methodCallTimeout` explicitly for the same bound on both backends. (#184)
+- **`interfaceFlags { hasNoReply = true }` is now documented as inert.** Its KDoc promised that
+  methods on the interface would default to not producing a reply, but neither backend reads the
+  interface-level bit. Set `hasNoReply` on each method instead. (#335)
 
 ## [1.1.1] - 2026-12-03
 
