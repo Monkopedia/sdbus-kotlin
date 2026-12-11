@@ -377,6 +377,23 @@ tasks.register(
     com.hierynomus.gradle.license.tasks.LicenseFormat::class
 ) {
     source = licenseSources()
+    // Format writes license-header.txt into files that lack a header. Its "header already present"
+    // detection looks for the word "copyright", which our `(C) …` lines never contain, so on its
+    // own it prepended a second header to every file (#336). A file whose header contains the
+    // LGPL notice (the same test licenseCheckForKotlin applies) is accepted as already licensed.
+    validHeaders = ValidHeaderFiles(files("license-notice.txt"))
+}
+
+// The plugin (0.16.1) declares validHeaders as a FileCollection but passes it unconverted to a
+// constructor that takes a Collection<File>, so a plain FileCollection fails Groovy's constructor
+// lookup at execution time. This wrapper is both.
+class ValidHeaderFiles(private val files: FileCollection) :
+    AbstractCollection<File>(),
+    FileCollection by files {
+    override val size: Int get() = files.files.size
+    override fun iterator(): MutableIterator<File> = files.files.toMutableList().iterator()
+    override fun contains(element: File): Boolean = files.contains(element)
+    override fun isEmpty(): Boolean = files.isEmpty
 }
 tasks["licenseFormat"].dependsOn("licenseFormatForKotlin")
 
