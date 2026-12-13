@@ -98,8 +98,12 @@ internal class DBusWireConnection private constructor(
      * unique name), no `RequestName`/`ReleaseName`, no `AddMatch`/`RemoveMatch`/`GetNameOwner`.
      * Method calls, replies and signals flow straight to/from the single peer on the other end of
      * the socket. Mirrors sd-bus direct mode and dbus-java's DirectConnection (epic #93 phase 6).
+     *
+     * Consequence for identity: with no daemon, NOTHING stamps the `sender` field of an incoming
+     * frame -- the peer writes whatever it likes there. Sender credentials on a direct connection
+     * therefore come from the socket ([peerCredentials]), never from a name lookup (#340).
      */
-    private val direct: Boolean = false
+    internal val direct: Boolean = false
 ) : Closeable {
 
     private val input: InputStream = BufferedInputStream(socket.inputStream)
@@ -153,6 +157,18 @@ internal class DBusWireConnection private constructor(
     val uniqueName: String? get() = uniqueNameValue
 
     val isReaderRunning: Boolean get() = readerThread?.isAlive == true
+
+    /**
+     * The kernel's credentials for the process on the other end of a [direct] connection, read
+     * once from the socket (`SO_PEERCRED`) after the SASL handshake and attached to every message
+     * received from that peer (#340). Null on a brokered connection -- there the socket's peer is
+     * the daemon, not the sender -- and on a direct one whose credentials could not be read.
+     *
+     * Written by [open] before [startReader], so every message the reader delivers sees it.
+     */
+    @Volatile
+    internal var peerCredentials: WireSenderCredentials? = null
+        private set
 
     // --- SASL EXTERNAL handshake ----------------------------------------------------------------
 
@@ -650,6 +666,10 @@ internal class DBusWireConnection private constructor(
             val connection = DBusWireConnection(socket, direct)
             try {
                 connection.performSasl()
+                // The single peer of a direct connection is the sender of everything that arrives
+                // on it, so its socket credentials ARE the sender credentials (#340) -- the same
+                // SO_PEERCRED sd-bus reads. A brokered socket's peer is the daemon: not read.
+                if (direct) connection.peerCredentials = readPeerCredentials(socket)
                 connection.startReader()
                 // Direct (brokerless) connections have no daemon to Hello: skip the bus bootstrap.
                 if (!direct) connection.hello()
@@ -682,6 +702,11 @@ internal class DBusWireConnection private constructor(
             }
             throw IOException("No usable unix transport in D-Bus address: $address")
         }
+
+        private fun readPeerCredentials(socket: AFUNIXSocket): WireSenderCredentials? =
+            runCatching { socket.peerCredentials }.getOrNull()?.let {
+                wireCredentialsFromPeerCred(pid = it.pid, uid = it.uid, gid = it.gid)
+            }
 
         private fun currentUid(): Long {
             // com.sun.security.auth.module.UnixSystem is in the jdk.security.auth module; reach it
