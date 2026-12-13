@@ -207,4 +207,61 @@ class JvmDirectPeerCredentialsTest {
             }
         }
     }
+
+    @Test
+    fun aPropertySetFromAPeerInAnotherProcessCarriesThatProcesssPid() {
+        // Properties.Set is served by its own dispatch entry, which rebuilds the message its
+        // setter sees from the inbound call -- a separate place the credentials must be carried.
+        DirectPeerProcess().use { peer ->
+            val connection = createDirectBusConnection(peer.address)
+            val seen = AtomicReference<Observed>()
+            val setValue = AtomicReference<Int>()
+            val set = CountDownLatch(1)
+            var level = 0
+            val obj = createObject(connection, path)
+            val registration = obj.addVTable(iface) {
+                prop(PropertyName("Level")) {
+                    withGetter { level }
+                    withSetter<Int> { value ->
+                        level = value
+                        seen.set(Observed(obj.currentlyProcessedMessage))
+                        setValue.set(value)
+                        set.countDown()
+                    }
+                }
+            }
+            try {
+                peer.awaitConnected()
+                peer.emit(
+                    WireMessage(
+                        type = WireMessageType.METHOD_CALL,
+                        flags = WireMessageFlags.NO_REPLY_EXPECTED,
+                        serial = 3,
+                        path = path.value,
+                        interfaceName = "org.freedesktop.DBus.Properties",
+                        member = "Set",
+                        sender = claimedName.value,
+                        signature = "ssv",
+                        body = listOf(iface.value, "Level", Message.JvmVariantPayload("i", 7))
+                    )
+                )
+                assertTrue(set.await(10, TimeUnit.SECONDS), "Properties.Set was never served")
+                assertEquals(7, setValue.get())
+                val observed = seen.get()
+                val pid = observed.pid.getOrElse {
+                    fail(
+                        "a Properties.Set from the direct peer (pid ${peer.pid}) reached its " +
+                            "setter with no credsPid ($it); the setter's message must carry the " +
+                            "peer's socket credentials like any other served call"
+                    )
+                }
+                assertEquals(peer.pid.toInt(), pid, "setter saw credsPid $pid, not the peer's")
+                assertOnlyPeerCredFields(observed, "a Properties.Set")
+            } finally {
+                registration.release()
+                obj.release()
+                connection.release()
+            }
+        }
+    }
 }

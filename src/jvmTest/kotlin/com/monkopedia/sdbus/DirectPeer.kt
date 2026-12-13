@@ -39,6 +39,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.HexFormat
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -142,11 +143,27 @@ internal class DirectPeerProcess : Closeable {
         System.getProperty("java.class.path"),
         DirectPeerMain::class.java.name
     ).redirectError(ProcessBuilder.Redirect.INHERIT).start()
-    private val replies = BufferedReader(InputStreamReader(process.inputStream))
     private val commands = PrintStream(process.outputStream, true, StandardCharsets.US_ASCII)
 
+    // The child's stdout, pumped onto a queue by a daemon thread so [expect] can wait with a
+    // deadline: a wedged child then FAILS the test in bounded time instead of hanging the build.
+    private val replies = LinkedBlockingQueue<String>()
+    private val pump = thread(start = true, isDaemon = true, name = "sdbus-test-peer-stdout") {
+        runCatching {
+            BufferedReader(InputStreamReader(process.inputStream)).useLines { lines ->
+                lines.forEach(replies::put)
+            }
+        }
+        replies.put(EOF)
+    }
+
     val pid: Long = process.pid()
-    val address: String = expect("ADDRESS ")
+    val address: String = try {
+        expect("ADDRESS ")
+    } catch (t: Throwable) {
+        close()
+        throw t
+    }
 
     fun awaitConnected() {
         commands.println("AWAIT")
@@ -159,15 +176,39 @@ internal class DirectPeerProcess : Closeable {
     }
 
     private fun expect(prefix: String): String {
-        val line = replies.readLine()
-            ?: error("direct peer process $pid exited (status ${process.waitFor()})")
+        val line = replies.poll(REPLY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        if (line == null) {
+            process.destroyForcibly()
+            error("direct peer process $pid sent no '$prefix' within ${REPLY_TIMEOUT_SECONDS}s")
+        }
+        check(line != EOF) {
+            val status = if (process.waitFor(EXIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                process.exitValue().toString()
+            } else {
+                "still running"
+            }
+            "direct peer process $pid closed its output before '$prefix' (status $status)"
+        }
         check(line.startsWith(prefix)) { "direct peer process said '$line', expected '$prefix'" }
         return line.removePrefix(prefix)
     }
 
     override fun close() {
-        runCatching { commands.close() }
-        if (!process.waitFor(5, TimeUnit.SECONDS)) process.destroyForcibly()
+        runCatching { commands.close() } // EOF on stdin: the child closes its peer and exits
+        if (!process.waitFor(EXIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            process.waitFor(EXIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        }
+        pump.join(TimeUnit.SECONDS.toMillis(EXIT_TIMEOUT_SECONDS))
+    }
+
+    private companion object {
+        // Generous: it covers a cold child-JVM start on a loaded CI runner.
+        const val REPLY_TIMEOUT_SECONDS = 30L
+        const val EXIT_TIMEOUT_SECONDS = 5L
+
+        // Not a line the child can print (its lines carry no NUL), so it marks end-of-stream.
+        const val EOF = "\u0000EOF"
     }
 }
 
