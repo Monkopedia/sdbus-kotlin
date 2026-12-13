@@ -70,8 +70,10 @@ import kotlin.time.Duration
  *   external peer or to one of our own objects) registers `AddMatch` + a reader filter via
  *   [installSignalMatch] over its own socket, so each signal is delivered exactly once. There is no
  *   in-process signal/match bus to fall back to: that was the dbus-java backend's same-process
- *   mechanism, and dbus-java is retired. Sender credentials of a signal from one of our own
- *   connections are filled from the local process ([withLocalSenderCredentials]);
+ *   mechanism, and dbus-java is retired. Sender credentials ([withSenderCredentials]): on a
+ *   BROKERED connection, a signal from one of our own connections is filled from the local
+ *   process ([withLocalSenderCredentials]); on a brokerless DIRECT connection every incoming
+ *   signal and method call carries the peer's socket credentials instead (#340);
  * - what stays DEFERRED is incoming method-call SERVING over the wire (phase 4).
  */
 internal class WireDbusBackend : JvmDbusBackend {
@@ -789,7 +791,7 @@ private fun installSignalMatch(
                 path = wireMessage.path,
                 destination = wireMessage.destination,
                 empty = wireMessage.body.isEmpty()
-            ).withLocalSenderCredentials(wireMessage.sender)
+            ).withSenderCredentials(wire, wireMessage.sender)
         )
         signal.payload.addAll(fromWireReplyValues(wireMessage.body, wireMessage.signature))
         signal.adoptWireBodySignature(wireMessage.signature)
@@ -869,10 +871,11 @@ internal fun wireCredentialsFromProcStatus(
 )
 
 // Credentials of THIS process, used for senders that are one of our own connections (resolved via
-// LocalJvmServiceRegistry). A signal that traversed the bus carries the authoritative sender (the
-// bus stamps it), and for a same-process sender that is this very process -- so reporting the local
-// process credentials is correct and matches the dbus-java backend's local short-circuit
-// (resolveSenderCredentials -> localProcessCredentialsOrNull). Every id comes from
+// LocalJvmServiceRegistry) on a BROKERED connection. A signal that traversed the bus carries the
+// authoritative sender (the bus stamps it), and for a same-process sender that is this very
+// process -- so reporting the local process credentials is correct and matches the dbus-java
+// backend's local short-circuit (resolveSenderCredentials -> localProcessCredentialsOrNull).
+// Every id comes from
 // /proc/self/status (see [wireCredentialsFromProcStatus]). Credentials of an EXTERNAL sender would
 // require a GetConnectionCredentials bus call, which cannot run on the reader thread that delivers
 // signals without deadlocking; no test needs it, so it is intentionally left out here.
@@ -893,15 +896,90 @@ private val localProcessWireCredentials: WireSenderCredentials by lazy {
     readLocalProcessWireCredentials()
 }
 
+// SO_PEERCRED, as junixsocket's AFUNIXSocketCredentials reports it (-1 = not available), mapped to
+// the fields it actually carries (#340). The kernel fills `struct ucred` from the peer's EFFECTIVE
+// ids (cred_to_ucred copies cred->euid / cred->egid), and sd-bus files them the same way --
+// ucred.uid as SD_BUS_CREDS_EUID, ucred.gid as SD_BUS_CREDS_EGID -- so here they are euid/egid.
+// The real uid/gid, the supplementary groups and the SELinux label are not in SO_PEERCRED: they
+// stay null, so their accessors throw, and are never filled from this process or the effective ids.
+// Null when the socket reported nothing at all.
+internal fun wireCredentialsFromPeerCred(pid: Long, uid: Long, gid: Long): WireSenderCredentials? {
+    val creds = WireSenderCredentials(
+        pid = pid.takeIf { it in 1..Int.MAX_VALUE }?.toInt(),
+        uid = null,
+        euid = uid.takeIf { it in 0..MAX_VALID_ID }?.toUInt(),
+        gid = null,
+        egid = gid.takeIf { it in 0..MAX_VALID_ID }?.toUInt(),
+        supplementaryGids = null,
+        selinuxContext = null
+    )
+    return creds.takeUnless { it.pid == null && it.euid == null && it.egid == null }
+}
+
+// (uid_t)-1 / (gid_t)-1 is the "no id" value, never a real one.
+private const val MAX_VALID_ID = 0xFFFF_FFFEL
+
+/**
+ * Attaches the credentials of whoever sent an incoming message on [wire] (#340).
+ *
+ * On a brokerless DIRECT connection the socket has exactly one peer and it sent the message, so
+ * the message carries that peer's kernel credentials ([DBusWireConnection.peerCredentials]) --
+ * whatever [sender] claims, and never this process's. `sender` there is chosen by the peer, so a
+ * name lookup on it proves nothing about who wrote the frame. If the socket reported no
+ * credentials the message carries none. This mirrors native, where sd-bus takes direct-connection
+ * credentials from the socket and never from a name.
+ *
+ * On a brokered connection the daemon stamps [sender], and the local-registry path
+ * ([withLocalSenderCredentials]) is used unchanged.
+ */
+internal fun Message.Metadata.withSenderCredentials(
+    wire: DBusWireConnection,
+    sender: String?
+): Message.Metadata = if (wire.direct) {
+    withPeerCredentials(wire.peerCredentials)
+} else {
+    withLocalSenderCredentials(sender)
+}
+
+/** Attaches a direct connection's [peer] credentials, or nothing when there are none. */
+internal fun Message.Metadata.withPeerCredentials(peer: WireSenderCredentials?): Message.Metadata =
+    peer?.let(::withCredentials) ?: this
+
+/**
+ * Carries the sender credentials of [inbound] -- the call being dispatched -- onto the message a
+ * served handler is given, which is rebuilt from it. Only a direct connection's incoming call has
+ * any to carry (#340); on every other path both sides are empty and this changes nothing.
+ */
+internal fun Message.Metadata.withSenderCredentialsOf(inbound: Message?): Message.Metadata {
+    val from = inbound?.metadata ?: return this
+    return copy(
+        credsPid = from.credsPid,
+        credsUid = from.credsUid,
+        credsEuid = from.credsEuid,
+        credsGid = from.credsGid,
+        credsEgid = from.credsEgid,
+        credsSupplementaryGids = from.credsSupplementaryGids,
+        selinuxContext = from.selinuxContext
+    )
+}
+
 // [creds] is a parameter only so a test can drive this mapping with five distinct ids: on any real
 // process the effective ids equal the real ones, so a test that took the ids from the lazy above
 // could not tell the two apart and would pass with #247's substitution restored.
+//
+// BROKERED connections only (see [withSenderCredentials]): the daemon stamped [sender], so a name
+// that resolves to one of our own connections really is this process. On a direct connection the
+// peer picks [sender], and this lookup would hand our credentials to whatever name it claimed.
 internal fun Message.Metadata.withLocalSenderCredentials(
     sender: String?,
     creds: WireSenderCredentials = localProcessWireCredentials
 ): Message.Metadata {
     val senderName = sender?.takeIf { it.isNotBlank() } ?: return this
     if (LocalJvmServiceRegistry.resolveLocalUniqueName(senderName) == null) return this
+    return withCredentials(creds)
+}
+
+private fun Message.Metadata.withCredentials(creds: WireSenderCredentials): Message.Metadata {
     if (creds.pid == null &&
         creds.uid == null &&
         creds.euid == null &&

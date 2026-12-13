@@ -20,17 +20,6 @@
  */
 package com.monkopedia.sdbus
 
-import java.io.Closeable
-import java.io.IOException
-import java.net.StandardProtocolFamily
-import java.net.UnixDomainSocketAddress
-import java.nio.channels.Channels
-import java.nio.channels.ServerSocketChannel
-import java.nio.channels.SocketChannel
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -98,66 +87,5 @@ class JvmDirectConnectionIdentityTest {
                 }
             }
         }
-    }
-}
-
-/**
- * A minimal brokerless D-Bus peer: an AF_UNIX listener that completes the SASL EXTERNAL handshake
- * (`NUL` / `AUTH` / `NEGOTIATE_UNIX_FD` / `BEGIN`) and then stays silent. Enough for
- * [createDirectBusConnection] to establish a direct connection, which — unlike a bus connection —
- * never sends `Hello`.
- */
-private class DirectPeer : Closeable {
-    private val directory: Path = Files.createTempDirectory("sdbus-direct")
-    private val socketPath: Path = directory.resolve("peer")
-    private val listener: ServerSocketChannel =
-        ServerSocketChannel.open(StandardProtocolFamily.UNIX)
-            .apply { bind(UnixDomainSocketAddress.of(socketPath)) }
-
-    val address: String = "unix:path=$socketPath"
-
-    private val acceptor = thread(start = true, isDaemon = true, name = "sdbus-test-direct-peer") {
-        while (true) {
-            val channel = try {
-                listener.accept()
-            } catch (_: IOException) {
-                return@thread
-            }
-            thread(start = true, isDaemon = true, name = "sdbus-test-direct-peer-sasl") {
-                runCatching { handshake(channel) }
-            }
-        }
-    }
-
-    private fun handshake(channel: SocketChannel) {
-        val input = Channels.newInputStream(channel)
-        val output = Channels.newOutputStream(channel)
-        fun readLine(): String = buildString {
-            while (!endsWith("\r\n")) {
-                val c = input.read()
-                if (c < 0) return@buildString
-                append(c.toChar())
-            }
-        }.removeSuffix("\r\n")
-        fun writeLine(line: String) {
-            output.write("$line\r\n".toByteArray(StandardCharsets.US_ASCII))
-            output.flush()
-        }
-
-        input.read() // the mandatory leading NUL
-        readLine() // AUTH EXTERNAL <uid>
-        writeLine("OK 0123456789abcdef0123456789abcdef")
-        readLine() // NEGOTIATE_UNIX_FD
-        writeLine("AGREE_UNIX_FD")
-        readLine() // BEGIN
-        // The client sends no further traffic on a direct connection it does not call over, and
-        // this peer never initiates any, so the socket just idles until the test closes it.
-    }
-
-    override fun close() {
-        runCatching { listener.close() }
-        acceptor.join(1_000)
-        runCatching { Files.deleteIfExists(socketPath) }
-        runCatching { Files.deleteIfExists(directory) }
     }
 }

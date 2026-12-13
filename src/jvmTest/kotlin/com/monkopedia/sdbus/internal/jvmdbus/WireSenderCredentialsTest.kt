@@ -199,6 +199,62 @@ class WireSenderCredentialsTest {
     }
 
     @Test
+    fun peerCredFillsPidEuidEgidAndNothingElse() {
+        // SO_PEERCRED's uid/gid are the peer's EFFECTIVE ids (the kernel's cred_to_ucred copies
+        // euid/egid, and sd-bus files them as SD_BUS_CREDS_EUID/EGID). Distinct values, so a
+        // mapping that wrote them to the real-id fields, or to both, is visible (#340).
+        assertEquals(
+            WireSenderCredentials(
+                pid = 11,
+                uid = null,
+                euid = 33u,
+                gid = null,
+                egid = 55u,
+                supplementaryGids = null,
+                selinuxContext = null
+            ),
+            wireCredentialsFromPeerCred(pid = 11, uid = 33, gid = 55)
+        )
+    }
+
+    @Test
+    fun peerCredFieldsTheSocketDidNotReportStayAbsent() {
+        // junixsocket reports -1 for an id it could not read; (uid_t)-1 is never a real id.
+        assertNull(wireCredentialsFromPeerCred(pid = -1, uid = -1, gid = -1))
+        assertNull(wireCredentialsFromPeerCred(pid = 0, uid = 0xFFFF_FFFFL, gid = 0xFFFF_FFFFL))
+        assertEquals(
+            WireSenderCredentials(null, null, 7u, null, null, null, null),
+            wireCredentialsFromPeerCred(pid = -1, uid = 7, gid = -1)
+        )
+        // Root is a real id, not a missing one.
+        assertEquals(0u, wireCredentialsFromPeerCred(pid = 1, uid = 0, gid = 0)?.euid)
+    }
+
+    @Test
+    fun peerCredentialsReplaceTheLocalLookupWhateverTheClaimedSender() {
+        // A direct peer claiming one of OUR names gets ITS socket credentials, or none -- never
+        // this process's, which is what the local-registry path would hand it (#340).
+        val sender = ":1.340-${System.nanoTime()}"
+        val peer = WireSenderCredentials(77, null, 88u, null, 99u, null, null)
+        LocalJvmServiceRegistry.registerLocalUniqueName(sender)
+        try {
+            val stamped = Message.Metadata(sender = sender).withPeerCredentials(peer)
+            assertEquals(77, stamped.credsPid)
+            assertEquals(88u, stamped.credsEuid)
+            assertEquals(99u, stamped.credsEgid)
+            assertNull(stamped.credsUid)
+            assertNull(stamped.credsGid)
+            assertNull(stamped.credsSupplementaryGids)
+            assertNull(stamped.selinuxContext)
+
+            val none = Message.Metadata(sender = sender).withPeerCredentials(null)
+            assertEquals(Message.Metadata(sender = sender), none)
+        } finally {
+            LocalJvmServiceRegistry.unregisterLocalUniqueName(sender)
+        }
+    }
+
+    @Test
     fun aSenderThatIsNotOneOfOurConnectionsGetsNoCredentials() {
         val creds = WireSenderCredentials(1, 2u, 3u, 4u, 5u, listOf(6u), "ctx")
         val stamped = Message.Metadata(sender = ":1.not-ours")

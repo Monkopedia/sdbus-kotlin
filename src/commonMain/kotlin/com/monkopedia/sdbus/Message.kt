@@ -220,26 +220,29 @@ expect sealed class Message {
      * **Credentials are only as trustworthy as whatever attached them.** On a brokered bus the
      * daemon stamps the `sender` field authoritatively, so credentials resolved through it
      * describe the peer it names. A [direct connection][createDirectBusConnection] is brokerless:
-     * nothing stamps `sender`, the single peer on the other end supplies it, and anything derived
-     * from it is peer-asserted rather than verified. Credentials read over that transport are
-     * therefore not authoritative and must not be used to make an authorization decision. What
-     * they report there is currently backend-dependent and is an open question — see
-     * [issue #199](https://github.com/Monkopedia/sdbus-kotlin/issues/199) — so treat it as
-     * unspecified rather than as a contract.
+     * nothing stamps `sender`, the single peer on the other end supplies it, and the name is
+     * peer-asserted rather than verified — never authorize on it there. Both backends therefore
+     * take a direct connection's credentials from the **socket** — what the kernel records for
+     * the peer — never from `sender`: they describe the process on the other end of the socket,
+     * whatever name it claims. The socket does not carry every field, so on a direct connection
+     * [credsUid] and [credsGid] (the *real* ids) throw on both backends; [credsPid], [credsEuid]
+     * and [credsEgid] are available on both; [credsSupplementaryGids] is available on native
+     * only; and [seLinuxContext] throws on the JVM, and on native is reported only where the host
+     * supplies a security label for the peer.
      *
-     * **On the JVM backend no credential ever describes another process.** Credentials are
-     * attached on exactly one path there — a received signal whose sender resolves to another
-     * connection inside this same JVM — and the values attached are read from the *receiving*
-     * process (`ProcessHandle.current()` for the pid; every id from `/proc/self/status`, the
-     * SELinux label from `/proc/self/attr/current`), which on that path is the same process. Every other message, including any
-     * signal or method call that came from a different process, carries no credentials at all, so
-     * these accessors throw.
-     * Resolving an external peer would need a `GetConnectionCredentials` call the backend does not
-     * make. There is therefore no JVM configuration in which these properties report a remote
-     * principal: they either throw or describe you. The native backend queries real per-sender
-     * credentials for any peer and any message type. Do not write a portable authorization check
-     * on these properties — on JVM a comparison against the local uid succeeds because both sides
-     * of it came from the same process, not because the sender was authorized.
+     * **On the JVM backend credentials are attached on two paths only.** On a direct connection,
+     * every received signal and method call carries the peer's socket credentials as above. On a
+     * brokered bus, only a received signal whose sender resolves to another connection inside
+     * this same JVM carries any, and those are read from the *receiving* process
+     * (`ProcessHandle.current()` for the pid; every id from `/proc/self/status`, the SELinux label
+     * from `/proc/self/attr/current`), which on that path is the same process. Every other
+     * brokered message, including any signal or method call from a different process, carries no
+     * credentials at all, so these accessors throw: resolving an external peer through a broker
+     * would need a `GetConnectionCredentials` call the backend does not make. The native backend
+     * queries real per-sender credentials for any peer and any message type. Do not write a
+     * portable authorization check on these properties over a brokered bus — on JVM a comparison
+     * against the local uid succeeds there because both sides of it came from the same process,
+     * not because the sender was authorized.
      *
      * @throws SdbusException if credentials are unavailable for this message
      */
@@ -259,7 +262,9 @@ expect sealed class Message {
      * asks sd-bus for `SD_BUS_CREDS_EUID`, and the JVM backend — where the JDK exposes only
      * `getuid()` — reads the effective column of `/proc/self/status`. Where that file cannot be
      * read the JVM backend reports no effective UID and this accessor throws, rather than
-     * answering with the real UID.
+     * answering with the real UID. On a [direct connection][createDirectBusConnection] both
+     * backends instead report the uid the kernel records for the socket's peer, which is that
+     * process's effective UID.
      */
     val credsEuid: UInt
 
@@ -275,7 +280,8 @@ expect sealed class Message {
      *
      * As with [credsEuid] this is a genuine effective GID on both backends and is never a copy of
      * [credsGid]: `SD_BUS_CREDS_EGID` on native, the effective column of `/proc/self/status` on
-     * the JVM, and a throw rather than the real GID when that is unreadable.
+     * the JVM, and a throw rather than the real GID when that is unreadable. On a direct
+     * connection it is the gid the kernel records for the socket peer, likewise its effective GID.
      */
     val credsEgid: UInt
 

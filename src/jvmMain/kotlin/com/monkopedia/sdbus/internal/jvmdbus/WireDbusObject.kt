@@ -190,7 +190,7 @@ internal class WireDbusObject(
                 destination = inbound?.destination?.value,
                 path = objectPath.value,
                 empty = false
-            )
+            ).withSenderCredentialsOf(inbound)
             call.payload.add(setValue)
             JvmCurrentMessageContext.withMessage(call) {
                 property.setter?.invoke(call)
@@ -427,7 +427,7 @@ internal class WireDbusObject(
                         destination = inbound?.destination?.value,
                         path = objectPath.value,
                         empty = args.isEmpty()
-                    )
+                    ).withSenderCredentialsOf(inbound)
                     it.payload.addAll(args)
                     // The dispatch made this call's own inbound current (invokeOrNull), so its
                     // wire types describe exactly these args.

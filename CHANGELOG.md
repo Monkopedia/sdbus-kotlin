@@ -20,6 +20,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
     now reports `true`, so `if (!x.currentlyProcessedMessage.isValid) return` no longer detects
     "not inside a handler". Native does not match either: there the same read throws. Read
     `currentlyProcessedMessage` only from inside a handler on both backends.
+- **JVM direct connections report the peer's real credentials, read from the socket.** On a
+  brokerless `createDirectBusConnection`, the JVM backend used to attach **this process's**
+  pid/uids/gids/SELinux label to a received signal whenever the `sender` the peer wrote resolved
+  to one of our own names — and nothing stamps `sender` on a direct connection, so the peer chose
+  whose credentials it got. It now reads the peer's kernel credentials once from the socket
+  (`SO_PEERCRED`, via junixsocket) and attaches them to every received signal **and method call**
+  on that connection; incoming method calls used to carry no credentials at all. This matches
+  native, where sd-bus takes direct-connection credentials from the socket. Observable on JVM
+  direct connections only (brokered connections are unchanged):
+  - `credsPid`, `credsEuid` and `credsEgid` now describe the peer process.
+  - `credsUid`, `credsGid`, `credsSupplementaryGids` and `seLinuxContext` now **throw** on a
+    direct connection, because the socket does not carry them; they used to return this
+    process's values. Native also throws for `credsUid`/`credsGid` there, but does report
+    `credsSupplementaryGids`, which the JVM cannot read. (#340, #199)
 
 ### Changed — dependencies
 

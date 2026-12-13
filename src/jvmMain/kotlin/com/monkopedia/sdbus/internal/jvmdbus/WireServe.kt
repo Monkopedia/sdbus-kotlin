@@ -86,14 +86,18 @@ internal object WireServe {
         localUniqueName: String,
         message: WireMessage
     ) {
-        val reply = runCatching { serve(localUniqueName, message) }.getOrElse { throwable ->
+        val reply = runCatching { serve(wire, localUniqueName, message) }.getOrElse { throwable ->
             errorReply(message, ERROR_FAILED, throwable.message ?: "Internal serving error")
         }
         if (message.flags and WireMessageFlags.NO_REPLY_EXPECTED != 0) return
         runCatching { wire.send(reply) }
     }
 
-    private fun serve(localUniqueName: String, message: WireMessage): WireMessage {
+    private fun serve(
+        wire: DBusWireConnection,
+        localUniqueName: String,
+        message: WireMessage
+    ): WireMessage {
         val member = message.member
             ?: return errorReply(message, ERROR_UNKNOWN_METHOD, "Missing member name")
         val iface = message.interfaceName
@@ -101,7 +105,7 @@ internal object WireServe {
             when (iface) {
                 PEER_INTERFACE -> servePeer(message, member)
                 INTROSPECTABLE_INTERFACE -> serveIntrospect(localUniqueName, message, member)
-                else -> serveDispatch(localUniqueName, message, iface, member)
+                else -> serveDispatch(wire, localUniqueName, message, iface, member)
             }
         } catch (e: com.monkopedia.sdbus.SdbusException) {
             errorReply(message, e.name, e.errorMessage)
@@ -144,6 +148,7 @@ internal object WireServe {
     }
 
     private fun serveDispatch(
+        wire: DBusWireConnection,
         localUniqueName: String,
         message: WireMessage,
         iface: String?,
@@ -166,7 +171,11 @@ internal object WireServe {
                 destination = message.destination,
                 path = path,
                 empty = args.isEmpty()
-            )
+            ).let { metadata ->
+                // A direct connection's single peer made this call: it carries that peer's socket
+                // credentials, as native's does (#340). A brokered call still carries none.
+                if (wire.direct) metadata.withPeerCredentials(wire.peerCredentials) else metadata
+            }
             it.payload.addAll(args)
             it.adoptWireBodySignature(message.signature)
         }

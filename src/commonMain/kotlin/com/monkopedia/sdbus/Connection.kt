@@ -304,10 +304,12 @@ expect fun createSessionBusConnection(address: String): Connection
  * A direct connection is **brokerless**: no `dbus-daemon` sits between the two ends. Nothing
  * stamps the `sender` field of an incoming message the way a broker does — the single peer on the
  * other end supplies it — so the sender of anything received here is peer-asserted rather than
- * verified. Neither it nor [Message]'s `creds*` accessors are a sound basis for an authorization
- * decision on this transport. What those accessors report over a direct connection is currently
- * backend-dependent and is an open question — see
- * [issue #199](https://github.com/Monkopedia/sdbus-kotlin/issues/199).
+ * verified, and is not a sound basis for an authorization decision on this transport.
+ *
+ * [Message]'s `creds*` accessors do not use it here: on both backends they report what the kernel
+ * records for the process on the other end of the socket, whatever name that process claims. The
+ * socket carries only some fields — the pid and the effective uid/gid on both backends, plus the
+ * supplementary gids on native — and the rest throw; see [Message.credsPid] for exactly which.
  *
  * @param address ";"-separated list of addresses of bus brokers to try to connect to
  * @return [Connection] instance
