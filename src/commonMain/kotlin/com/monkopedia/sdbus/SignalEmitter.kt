@@ -70,6 +70,17 @@ class SignalEmitter @PublishedApi internal constructor(
     var arguments: TypedArguments? = null
 ) : TypedArgumentsBuilderContext() {
 
+    /*
+     * Never called. On the JVM, a primary constructor whose parameters all have defaults gets
+     * an extra no-arg `<init>()V` unless the class already declares one, and since Kotlin 2.4.21
+     * that includes this constructor despite its value-class parameters. That `<init>()V`
+     * would be a public JVM entry point (it doesn't carry the `internal` metadata), so we
+     * declare a private one instead. The defaults stay: inlined `emitSignal` call sites in
+     * already-compiled consumers call the synthetic defaults constructor. See #207.
+     */
+    @Suppress("unused")
+    private constructor() : this(InterfaceName(""), SignalName(""), null)
+
     override fun createCall(inputType: InputType, values: List<Any>): TypedArguments =
         super.createCall(inputType, values).also {
             arguments = it

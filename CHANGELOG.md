@@ -42,8 +42,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   `sdbus-kotlin-jvm`).
 - **Codegen and Gradle plugin:** clikt `5.1.0` → `5.2.1`, kotlinpoet `2.3.0` → `2.4.0`, xmlutil
   `1.0.1` → `1.0.2.1`. clikt 5.2.1 requires `kotlin-stdlib` 2.4.21, so `sdbus-kotlin-codegen` and
-  the plugin now resolve stdlib 2.4.21 at runtime. The library itself is still built with Kotlin
-  2.4.10 and still resolves stdlib 2.4.10; its public API is unchanged.
+  the plugin now resolve stdlib 2.4.21 at runtime.
+- **Kotlin** `2.4.10` → `2.4.21` (toolchain; the library now resolves stdlib 2.4.21 too). The
+  public API dumps are unchanged. Kotlin 2.4.21 would have given `SignalEmitter` an accidental
+  public no-arg JVM constructor, generated for its `@PublishedApi internal` all-defaults
+  constructor; a private no-arg constructor now takes that slot instead. (#207)
 
 ### Fixed
 
