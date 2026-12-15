@@ -28,10 +28,10 @@ permissions:
 # entries are immutable. A first attempt that fails mid-resolution (e.g. Maven Central 429 on a
 # just-bumped version) still saves under that key, so a passing re-run finds the key taken, logs
 # "not saving cache", and the cold entry keeps failing later runs (Kotlin 2.4.21: 01cc5dd8, then
-# f099756b). Keying on the run attempt too lets a re-run save its warm cache; restores still match
-# by prefix and pick the newest entry.
+# f099756b). Keying on the run id and attempt too gives every run, re-runs and nightly schedules on
+# an unchanged SHA included, a fresh key it can save; restores still match by prefix and pick the newest.
 env:
-  GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ${{ github.sha }}-${{ github.run_attempt }}
+  GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
 jobs:
   build-samples:
