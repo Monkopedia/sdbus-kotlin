@@ -107,6 +107,9 @@ jobs:
 
       - name: Install Native Dependencies
         run: |
+          # packages.microsoft.com intermittently 403s on hosted runners, which fails apt-get update
+          # (exit 100) and the whole job; nothing here installs from it, so drop the source first.
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -fv || true
           sudo apt-get update
           sudo apt-get install -y libcurl4-openssl-dev libsystemd-dev
 
@@ -212,6 +215,9 @@ jobs:
 
       - name: Install Native Dependencies
         run: |
+          # packages.microsoft.com intermittently 403s on hosted runners, which fails apt-get update
+          # (exit 100) and the whole job; nothing here installs from it, so drop the source first.
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -fv || true
           sudo apt-get update
           sudo apt-get install -y libcurl4-openssl-dev libsystemd-dev
 
@@ -274,6 +280,9 @@ jobs:
 
       - name: Install Native Dependencies
         run: |
+          # packages.microsoft.com intermittently 403s on hosted runners, which fails apt-get update
+          # (exit 100) and the whole job; nothing here installs from it, so drop the source first.
+          sudo grep -rl packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -fv || true
           sudo apt-get update
           sudo apt-get install -y libcurl4-openssl-dev libsystemd-dev dbus
 
