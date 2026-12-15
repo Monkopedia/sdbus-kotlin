@@ -10,6 +10,15 @@ on:
 permissions:
   contents: read
 
+# setup-gradle keys each saved Gradle-home cache entry on the commit SHA by default, and Actions cache
+# entries are immutable. A first attempt that fails mid-resolution (e.g. Maven Central 429 on a
+# just-bumped version) still saves under that key, so a passing re-run finds the key taken, logs
+# "not saving cache", and the cold entry keeps failing later runs (Kotlin 2.4.21: 01cc5dd8, then
+# f099756b). Keying on the run attempt too lets a re-run save its warm cache; restores still match
+# by prefix and pick the newest entry.
+env:
+  GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ${{ github.sha }}-${{ github.run_attempt }}
+
 jobs:
   static-checks:
     runs-on: ubuntu-24.04
